@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"net/url"
 	"os"
 	"os/exec"
@@ -12,13 +11,10 @@ import (
 	"runtime"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 
 	"github.com/choism4/gouri/pkg/core"
 	"github.com/choism4/gouri/pkg/ipc"
-	"github.com/choism4/gouri/pkg/runtime/darwin/objc"
-	pureobjc "github.com/ebitengine/purego/objc"
 )
 
 const (
@@ -50,10 +46,10 @@ func NewSystemState(appDataDir, appVersion string) *SystemState {
 		appVersion:     appVersion,
 		memoryPressure: &normal,
 	}
-	if c := readMacOSAccentColor(); c != "" {
+	if c := readSystemAccentColor(); c != "" {
 		s.accentColor = &c
 	}
-	if p := readDarwinMemoryPressure(); p != "" {
+	if p := readSystemMemoryPressure(); p != "" {
 		s.memoryPressure = &p
 	}
 	return s
@@ -85,18 +81,6 @@ func (s *SystemState) handleWebviewVersion(_ context.Context, _ json.RawMessage)
 		return nil, nil
 	}
 	return v, nil
-}
-
-func readWebKitBundleVersion() string {
-	if runtime.GOOS != "darwin" {
-		return ""
-	}
-	plistPath := "/System/Library/Frameworks/WebKit.framework/Versions/A/Resources/Info.plist"
-	out, err := exec.Command("plutil", "-extract", "CFBundleVersion", "raw", "-o", "-", plistPath).Output()
-	if err != nil {
-		return ""
-	}
-	return strings.TrimSpace(string(out))
 }
 
 func sharingDisabledByEnv() bool {
@@ -184,6 +168,17 @@ func validateExternalURL(raw string) (*url.URL, error) {
 	}
 }
 
+func openURLInSystemBrowser(rawURL string) error {
+	switch runtime.GOOS {
+	case "darwin":
+		return exec.Command("open", rawURL).Start()
+	case "windows":
+		return exec.Command("rundll32", "url.dll,FileProtocolHandler", rawURL).Start()
+	default:
+		return exec.Command("xdg-open", rawURL).Start()
+	}
+}
+
 func (s *SystemState) handleOpenExternalURL(_ context.Context, payload json.RawMessage) (any, error) {
 	var args struct {
 		URL string `json:"url"`
@@ -195,7 +190,7 @@ func (s *SystemState) handleOpenExternalURL(_ context.Context, payload json.RawM
 	if err != nil {
 		return nil, err
 	}
-	if err := exec.Command("open", parsed.String()).Start(); err != nil {
+	if err := openURLInSystemBrowser(parsed.String()); err != nil {
 		return nil, err
 	}
 	return nil, nil
@@ -286,17 +281,6 @@ func pressureRank(level string) int {
 	}
 }
 
-func readDarwinMemoryPressure() string {
-	if runtime.GOOS != "darwin" {
-		return "normal"
-	}
-	val, err := syscall.SysctlUint32("kern.memorystatus_vm_pressure_level")
-	if err != nil {
-		return "normal"
-	}
-	return fromDarwinPressureLevel(val)
-}
-
 type pressureSettler struct {
 	level      string
 	hasLevel   bool
@@ -328,7 +312,7 @@ func (s *SystemState) watchMemoryPressure(ctx context.Context) {
 	defer ticker.Stop()
 
 	check := func() {
-		read := readDarwinMemoryPressure()
+		read := readSystemMemoryPressure()
 		if next, changed := settler.next(read); changed {
 			s.mu.Lock()
 			s.memoryPressure = &next
@@ -350,41 +334,6 @@ func (s *SystemState) watchMemoryPressure(ctx context.Context) {
 	}
 }
 
-func readMacOSAccentColor() string {
-	if runtime.GOOS != "darwin" {
-		return ""
-	}
-	if err := objc.LoadFrameworks(); err != nil {
-		return ""
-	}
-	var hexColor string
-	nsColorCls := objc.Class("NSColor")
-	nsColorSpaceCls := objc.Class("NSColorSpace")
-	if nsColorCls == 0 || nsColorSpaceCls == 0 {
-		return ""
-	}
-	accent := pureobjc.ID(nsColorCls).Send(objc.Sel("controlAccentColor"))
-	if accent == 0 {
-		return ""
-	}
-	srgb := pureobjc.ID(nsColorSpaceCls).Send(objc.Sel("sRGBColorSpace"))
-	if srgb == 0 {
-		return ""
-	}
-	converted := accent.Send(objc.Sel("colorUsingColorSpace:"), srgb)
-	if converted == 0 {
-		return ""
-	}
-	r := pureobjc.Send[float64](converted, objc.Sel("redComponent"))
-	g := pureobjc.Send[float64](converted, objc.Sel("greenComponent"))
-	b := pureobjc.Send[float64](converted, objc.Sel("blueComponent"))
-	if r < 0 || r > 1 || g < 0 || g > 1 || b < 0 || b > 1 {
-		return ""
-	}
-	hexColor = fmt.Sprintf("#%02X%02X%02X", uint8(r*255+0.5), uint8(g*255+0.5), uint8(b*255+0.5))
-	return hexColor
-}
-
 func (s *SystemState) watchAccentColor(ctx context.Context) {
 	ticker := time.NewTicker(10 * time.Second)
 	defer ticker.Stop()
@@ -393,7 +342,7 @@ func (s *SystemState) watchAccentColor(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			c := readMacOSAccentColor()
+			c := readSystemAccentColor()
 			if c == "" {
 				continue
 			}

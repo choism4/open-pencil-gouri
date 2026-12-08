@@ -247,6 +247,29 @@ func (m *NativeMenuState) handleSetChecked(_ context.Context, payload json.RawMe
 	return nil, nil
 }
 
+// ToggleIfCheckbox flips the checked state when a checkbox menu item is clicked natively.
+func (m *NativeMenuState) ToggleIfCheckbox(id string) {
+	if id == "" {
+		return
+	}
+	m.mu.Lock()
+	if !m.hasCheckItemLocked(id) {
+		m.mu.Unlock()
+		return
+	}
+	cur := true
+	if v, ok := m.checked[id]; ok {
+		cur = v
+	}
+	m.checked[id] = !cur
+	items := m.buildMenuLocked()
+	applier := m.applier
+	m.mu.Unlock()
+	if applier != nil {
+		_ = applier.SetMenu(items)
+	}
+}
+
 func (m *NativeMenuState) buildMenuLocked() []core.MenuItem {
 	menus := make([]core.MenuItem, 0, len(m.groups)+1)
 
@@ -360,11 +383,20 @@ func (m *NativeMenuState) buildEntriesLocked(items []menuEntry) []core.MenuItem 
 			acc = *entry.Accelerator
 		}
 		enabled := !(id != "" && m.disabled[id])
+		var checkedPtr *bool
+		if entry.Checkbox {
+			checked := true
+			if v, ok := m.checked[id]; ok {
+				checked = v
+			}
+			checkedPtr = &checked
+		}
 		out = append(out, core.MenuItem{
 			ID:          id,
 			Label:       label,
 			Accelerator: acc,
 			Enabled:     &enabled,
+			Checked:     checkedPtr,
 		})
 	}
 	return out

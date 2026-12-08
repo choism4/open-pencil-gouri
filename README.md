@@ -1,16 +1,17 @@
-# OpenPencil on Pure Go Gouri `v0.3.0` (`CGO_ENABLED=0`)
+# OpenPencil on Pure Go Gouri `v0.4.0` (`CGO_ENABLED=0`)
 
-A 100% Pure Go (`CGO_ENABLED=0`) desktop shell migration of [`open-pencil/open-pencil`](https://github.com/open-pencil/open-pencil) (MIT) powered by [Gouri `v0.3.0`](https://github.com/choism4/gouri) (`Go stdlib + ebitengine/purego` runtime core).
+A 100% Pure Go (`CGO_ENABLED=0`) desktop shell migration of [`open-pencil/open-pencil`](https://github.com/open-pencil/open-pencil) (`v0.18.0`, forked prior to upstream `e826319`, MIT) powered by [Gouri `v0.4.0`](https://github.com/choism4/gouri) (`Go stdlib + ebitengine/purego`).
 
-- **0 lines changed in `src/`** (`git diff --name-only -- src/` is empty)
-- **57/57 macOS desktop commands** implemented in Pure Go (`0` stubs, `0` Cgo)
-- **Live macOS `WKWebView` verified** — CanvasKit WebGL/WASM canvas, layers, rulers, minimap, inspector, system fonts, native menus, and Minisign updater running with **0 uncaught JS errors** and **0 console errors**
+- **0 lines changed in `src/`** relative to the fork base prior to `e826319` (`git diff HEAD --name-only -- src/` is empty; desktop integration uses an opt-in `GOURI=1` `@tauri-apps/*` -> `.gouri/tauri-compat/*` alias block in `vite.config.ts`)
+- **All 57 macOS desktop commands implemented in Pure Go (`CGO_ENABLED=0`)** across `gouri-backend/`, plus a macOS SwiftUI/CoreGraphics helper for SF Symbols vector outline extraction (`sf_symbols_render`)
+- **Per-window IPC isolation, scoped filesystem grants, CSP headers & SSRF protection** — enforced through `gouri/pkg/ipc.IPCPolicy` (`main`, `permission`, `updater`), scoped FS allow/deny lists, symlink-safe grant checks on `allow_save_partial`, and `DialContext` + `CheckRedirect` IP validation
+- **Live macOS `WKWebView` & cross-OS build verified** — `OpenPencil.app` booted on macOS with CanvasKit WebGL/WASM canvas, layers, rulers, inspector, `522` system font files, `8,526` SF Symbols, **0 JS errors**, **0 console errors**, and **0 broken images**; `CGO_ENABLED=0` backend also builds cleanly for `GOOS=linux` and `GOOS=windows`
 
 ![OpenPencil running live in macOS WKWebView on Pure Go Gouri](./open-pencil-gouri-live.png)
 
-## Benchmark Summary (Apple M4 Pro, 12-Core Unthrottled)
+## Benchmark Summary (Apple M4 Pro, `v0.3.0` Baseline)
 
-Full methodology and raw trials in [BENCHMARK.md](./BENCHMARK.md).
+Full methodology and raw trials in [BENCHMARK.md](./BENCHMARK.md) (recorded against Gouri `v0.3.0`).
 
 | Metric | Rust Tauri v2 (`desktop/`) | Pure Go Gouri `v0.3.0` (`gouri-backend/`) | Improvement |
 |---|---:|---:|---:|
@@ -21,31 +22,33 @@ Full methodology and raw trials in [BENCHMARK.md](./BENCHMARK.md).
 
 ## What Was Migrated
 
-Only `vite.config.ts` adds an opt-in `GOURI=1` alias block mapping `@tauri-apps/*` imports to `@gouri-apps/tauri-compat` outside `src/`. The entire Vue + CanvasKit frontend runs unmodified.
+Outside `src/`, `vite.config.ts` adds an opt-in `GOURI=1` alias block mapping `@tauri-apps/api/*`, `@tauri-apps/plugin-fs`, `@tauri-apps/plugin-dialog`, `@tauri-apps/plugin-opener`, and `@tauri-apps/plugin-updater` to `.gouri/tauri-compat/*`.
 
-All 57 macOS production `#[tauri::command]` handlers from `desktop/src/lib.rs` are implemented in `gouri-backend/` with zero Cgo and zero stubs:
-
-- **Files, Grants & `.fig` Compression (`domain_files.go`):** scoped document asset reads with traversal guards, atomic `.saving` partial paths, Pure Go zstd `.fig`/`.jam`/`.deck` binary canvas compression (`compress_fig_canvas`), native macOS pasteboard image & Sketch clipboard extraction.
-- **System Fonts (`domain_fonts.go`):** macOS system & user font scanning (`font_files`, `family_font_files`), range-sliced binary reads (`read_font_file`), and directory watcher.
-- **Native Menus & Recent Files (`domain_menu.go`):** schema-driven macOS menu bar built from `assets/menu.json` and `assets/app-menu.json` via Gouri `pkg/plugin/menu`, feature gates, disabled/checked state sync, and recent files submenu.
-- **Self-Updater (`domain_updates.go`):** Minisign signature verification (`assets/updater.key.pub`) and stable/nightly feed selection via Gouri `pkg/plugin/updater`.
-- **Keychain Credentials (`domain_credentials.go`):** macOS Keychain storage with strict reference validation and user-cancel circuit breaker (`credential_access_paused` / `credential_retry_access`).
-- **Network, OAuth & Web Capture (`domain_network.go`):** streaming binary HTTP proxy over Gouri IPC channels (`proxy_http_request` / `cancel_http_request`), local ChatGPT OAuth callback listener, and offscreen web page renderer.
-- **AI Agents, Skills & MCP Host (`domain_agents.go`, `domain_host.go`):** agent CLI discovery, `.agents/skills` & `.claude/skills` folder reader, MCP HMAC-SHA256 client token derivation, child process host streaming, and permission window queue.
-- **System, Launch & SF Symbols (`domain_system.go`, `domain_launch.go`, `domain_icons.go`, `domain_capabilities.go`):** WebKit version, macOS accent color & memory pressure watchers, panic log handoff, compact window frame preference, deep links (`open-pencil://`), and SF Symbols catalogue/rendering.
+- **Security, Capabilities & Scoped FS (`domain_security.go`, `domain_files.go`, `gouri.conf.json`):** per-window `DefaultDeny` `IPCPolicy` isolating `permission` and `updater` windows from editor commands; scoped `plugin/fs` allow/deny directories (`~/.ssh`, `~/Library/LaunchAgents`, Homebrew prefixes, and MCP configs blocked); `allow_save_partial` grant verification; automatic CSP header injection from `gouri.conf.json`; atomic `.saving` writes, Pure Go zstd `.fig`/`.jam`/`.deck` compression, and AppKit pasteboard integration.
+- **System Fonts (`domain_fonts.go`, `domain_fonts_darwin.go`):** macOS `CTFontDescriptor` CoreText resolution (`purego`) with OpenType `'name'` table fallback, range-sliced `read_font_file`, cross-OS directory discovery, and watcher events.
+- **Native Menus, Close Guard & Crash Recovery (`domain_menu.go`, `main.go`):** `MenuItem.Checked` native checkmarks synced via `ToggleIfCheckbox`, recent files submenu, `onCloseRequested` close guard, `OnWebContentProcessTerminate` auto-reload recovery, and `OnNavigation` external link forwarding via `plugin:opener`.
+- **Auto-Updater (`domain_updates.go`, `gouri.conf.json`):** `plugins.updater` endpoints + Minisign `pubkey`, `updater.WithInstaller`, and `AddPending` registration wired cleanly to `plugin-updater.js`.
+- **Keychain Credentials (`domain_credentials_darwin.go`, `domain_credentials_other.go`):** macOS Keychain storage with strict reference validation and user-cancel circuit breaker.
+- **Network, OAuth & Headless `WKWebView` (`domain_network.go`, `domain_network_darwin.go`):** binary channel streaming (`onBody`) over `proxy_http_request` with `DialContext` + `CheckRedirect` SSRF blocking, local ChatGPT OAuth listener, and ephemeral non-persistent offscreen `WKWebView` page capture for `render_web_page`.
+- **AI Agents, Skills & ACP/MCP Permission Queue (`domain_agents.go`, `domain_host.go`):** agent CLI discovery, `.agents/skills` & `.claude/skills` reader, MCP HMAC-SHA256 client tokens, ACP `session/request_permission` & MCP consent prompt queuing, and `OnPageLoad` child-process cleanup.
+- **System, Launch, Single Instance & SF Symbols (`domain_system*.go`, `domain_launch.go`, `domain_icons*.go`, `main.go`):** `openpencil://` deep-link scheme (`deep_link.WithSchemes("openpencil")`), `single_instance` second-launch forwarding, `CFBundleURLTypes` / `CFBundleDocumentTypes` / `NSMicrophoneUsageDescription` / `Entitlements.plist`, and native SwiftUI/CoreGraphics vector outline extraction (`sf_symbols_render`).
 
 ## Build & Run
 
 ```bash
-# 1. Build frontend with opt-in Gouri compat aliases (src/ untouched)
+# 1. Build HTML engine WASM & frontend with opt-in Gouri compat aliases (src/ untouched)
+bun --filter @open-pencil/html-engine run build:wasm
 GOURI=1 bun x vite build
 
-# 2. Run Pure Go backend unit tests (11/11 suites, CGO_ENABLED=0)
+# 2. Run Pure Go backend tests & cross-OS build checks (CGO_ENABLED=0)
 cd gouri-backend
-CGO_ENABLED=0 go test -v ./...
+CGO_ENABLED=0 go test -count=1 ./...
+GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build ./...
+GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build ./...
 
-# 3. Package OpenPencil.app with Gouri CLI
-gouri build --out /tmp/open-pencil-bundle
+# 3. Package & run OpenPencil.app with Gouri v0.4.0 CLI
+cd ..
+gouri build --dir gouri-backend --out /tmp/open-pencil-bundle
 open /tmp/open-pencil-bundle/OpenPencil.app
 ```
 

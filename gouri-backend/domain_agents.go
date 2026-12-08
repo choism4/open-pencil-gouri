@@ -87,10 +87,18 @@ func candidatePathDirs() []string {
 			filepath.Join(home, ".local", "share", "mise", "shims"),
 		)
 	}
-	if runtime.GOOS == "darwin" {
+	switch runtime.GOOS {
+	case "darwin":
 		dirs = append(dirs, "/opt/homebrew/bin", "/usr/local/bin", "/opt/local/bin")
-	} else if runtime.GOOS == "linux" {
+	case "linux":
 		dirs = append(dirs, "/usr/local/bin", "/home/linuxbrew/.linuxbrew/bin")
+	case "windows":
+		if appData := os.Getenv("APPDATA"); appData != "" {
+			dirs = append(dirs, filepath.Join(appData, "npm"))
+		}
+		if localAppData := os.Getenv("LOCALAPPDATA"); localAppData != "" {
+			dirs = append(dirs, filepath.Join(localAppData, "Programs"))
+		}
 	}
 	return dirs
 }
@@ -114,14 +122,34 @@ func augmentSearchPath(current string) string {
 }
 
 func lookPathIn(name, searchPath string) string {
+	var exts []string
+	if runtime.GOOS == "windows" {
+		exts = []string{"", ".exe", ".cmd", ".bat", ".com"}
+		if pathext := os.Getenv("PATHEXT"); pathext != "" {
+			exts = []string{""}
+			for _, ext := range strings.Split(pathext, ";") {
+				ext = strings.ToLower(strings.TrimSpace(ext))
+				if ext != "" {
+					exts = append(exts, ext)
+				}
+			}
+		}
+	} else {
+		exts = []string{""}
+	}
 	for _, dir := range filepath.SplitList(searchPath) {
 		if dir == "" {
 			continue
 		}
-		p := filepath.Join(dir, name)
-		fi, err := os.Stat(p)
-		if err == nil && !fi.IsDir() && fi.Mode()&0o111 != 0 {
-			return p
+		for _, ext := range exts {
+			p := filepath.Join(dir, name+ext)
+			fi, err := os.Stat(p)
+			if err != nil || fi.IsDir() {
+				continue
+			}
+			if runtime.GOOS == "windows" || fi.Mode()&0o111 != 0 {
+				return p
+			}
 		}
 	}
 	return ""

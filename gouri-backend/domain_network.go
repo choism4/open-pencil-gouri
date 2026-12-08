@@ -91,6 +91,7 @@ type NetworkState struct {
 
 	renderMu      sync.Mutex
 	renderCancels map[string]context.CancelFunc
+	renderTurnSem chan struct{}
 	nextRenderSeq atomic.Uint64
 }
 
@@ -99,6 +100,7 @@ func NewNetworkState() *NetworkState {
 		httpCancels:   make(map[string]context.CancelFunc),
 		httpCanceled:  make(map[string]bool),
 		renderCancels: make(map[string]context.CancelFunc),
+		renderTurnSem: make(chan struct{}, 1),
 	}
 }
 
@@ -160,21 +162,44 @@ func isPublicIP(ip net.IP) bool {
 	return true
 }
 
+func isLocalHostname(host string) bool {
+	trimmed := strings.TrimSuffix(strings.TrimSpace(host), ".")
+	if trimmed == "" {
+		return false
+	}
+	if strings.EqualFold(trimmed, "localhost") || strings.HasSuffix(strings.ToLower(trimmed), ".localhost") {
+		return true
+	}
+	if ip := net.ParseIP(trimmed); ip != nil {
+		return !isPublicIP(ip)
+	}
+	return false
+}
+
 func isLocalPageURL(u *url.URL) bool {
 	if u == nil {
 		return false
 	}
-	host := strings.TrimSuffix(u.Hostname(), ".")
-	if host == "" {
-		return false
+	return isLocalHostname(u.Hostname())
+}
+
+func resolvePublicIPs(ctx context.Context, host string) ([]net.IPAddr, error) {
+	if isLocalHostname(host) {
+		return nil, fmt.Errorf("%s is on a private network, which a page on the internet cannot reach", host)
 	}
-	if strings.EqualFold(host, "localhost") || strings.HasSuffix(strings.ToLower(host), ".localhost") {
-		return true
+	ips, err := net.DefaultResolver.LookupIPAddr(ctx, host)
+	if err != nil {
+		return nil, err
 	}
-	if ip := net.ParseIP(host); ip != nil {
-		return !isPublicIP(ip)
+	if len(ips) == 0 {
+		return nil, fmt.Errorf("%s resolved to no addresses", host)
 	}
-	return false
+	for _, ip := range ips {
+		if !isPublicIP(ip.IP) {
+			return nil, fmt.Errorf("%s is on a private network, which a page on the internet cannot reach", host)
+		}
+	}
+	return ips, nil
 }
 
 func isPublicOnlyResource(res *PageResource) bool {
@@ -222,7 +247,7 @@ func (n *NetworkState) handleProxyHTTPRequest(ctx context.Context, payload json.
 	}
 	publicOnly := isPublicOnlyResource(req.PageResource)
 	if publicOnly {
-		if ip := net.ParseIP(parsed.Hostname()); ip != nil && !isPublicIP(ip) {
+		if isLocalPageURL(parsed) {
 			return nil, ProxyHttpError{Network: false, Message: "A page on the internet cannot load files from a private network address"}
 		}
 	}
@@ -262,16 +287,19 @@ func (n *NetworkState) handleProxyHTTPRequest(ctx context.Context, payload json.
 			if err != nil {
 				return nil, err
 			}
-			ips, err := net.DefaultResolver.LookupIPAddr(dctx, host)
+			ips, err := resolvePublicIPs(dctx, host)
 			if err != nil {
 				return nil, err
 			}
+			var lastErr error
 			for _, ip := range ips {
-				if isPublicIP(ip.IP) {
-					return dialer.DialContext(dctx, network, net.JoinHostPort(ip.IP.String(), port))
+				conn, derr := dialer.DialContext(dctx, network, net.JoinHostPort(ip.IP.String(), port))
+				if derr == nil {
+					return conn, nil
 				}
+				lastErr = derr
 			}
-			return nil, fmt.Errorf("%s is on a private network, which a page on the internet cannot reach", host)
+			return nil, lastErr
 		},
 		ResponseHeaderTimeout: 30 * time.Second,
 	}
@@ -290,7 +318,7 @@ func (n *NetworkState) handleProxyHTTPRequest(ctx context.Context, payload json.
 				return errors.New("too many redirects")
 			}
 			if publicOnly {
-				if ip := net.ParseIP(r.URL.Hostname()); ip != nil && !isPublicIP(ip) {
+				if _, err := resolvePublicIPs(r.Context(), r.URL.Hostname()); err != nil {
 					return errors.New("the page redirected to a private network address")
 				}
 			}
@@ -607,26 +635,13 @@ func (n *NetworkState) handleRenderWebPage(ctx context.Context, payload json.Raw
 		n.renderMu.Unlock()
 	}()
 
-	// Fetch the page cleanly and return structured snapshot fallback or rendered hidden webview snapshot.
-	req, err := http.NewRequestWithContext(rctx, http.MethodGet, u.String(), nil)
-	if err != nil {
-		return nil, err
+	select {
+	case n.renderTurnSem <- struct{}{}:
+		defer func() { <-n.renderTurnSem }()
+	case <-rctx.Done():
+		return nil, errors.New("The render was cancelled")
 	}
-	resp, err := (&http.Client{Timeout: 25 * time.Second}).Do(req)
-	if err != nil {
-		if rctx.Err() == context.Canceled {
-			return nil, errors.New("The render was cancelled")
-		}
-		return nil, fmt.Errorf("Could not open the page: %v", err)
-	}
-	defer resp.Body.Close()
-	bodyBytes, _ := io.ReadAll(io.LimitReader(resp.Body, 4*1024*1024))
-	return map[string]any{
-		"url":    resp.Request.URL.String(),
-		"width":  args.Request.Width,
-		"height": args.Request.Height,
-		"html":   string(bodyBytes),
-	}, nil
+	return renderWebPageNative(rctx, u.String(), args.Request)
 }
 
 func (n *NetworkState) handleCancelWebPageRender(_ context.Context, payload json.RawMessage) (any, error) {

@@ -7,6 +7,7 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"errors"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -14,11 +15,16 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
+	"sync"
 	"testing"
+	"testing/fstest"
 
 	"github.com/choism4/gouri/pkg/core"
 	"github.com/choism4/gouri/pkg/ipc"
+	"github.com/choism4/gouri/pkg/plugin"
+	"github.com/choism4/gouri/pkg/protocol"
 	"github.com/klauspost/compress/zstd"
 )
 
@@ -274,23 +280,34 @@ func TestLaunchAndDeepLinks(t *testing.T) {
 		t.Fatalf("expected queued open file to be granted")
 	}
 
-	// Deep links: open file + cloud + oauth
-	uOpen, _ := url.Parse("open-pencil://open?file=designs/hero.fig&node=1:2")
+	// Deep links: open file + cloud + oauth (canonical openpencil:// scheme)
+	uOpen, _ := url.Parse("openpencil://open?file=designs/hero.fig&node=1:2")
 	relFile, node, err := parseOpenDeepLink(uOpen)
 	if err != nil || relFile != "designs/hero.fig" || node == nil || *node != "1:2" {
 		t.Fatalf("parseOpenDeepLink = %q, %v, %v", relFile, node, err)
 	}
 
-	uCloud, _ := url.Parse("open-pencil://cloud?url=https%3A%2F%2Fcloud.openpencil.dev%2Fshare%2F12345678-1234-1234-1234-1234567890ab#0123456789abcdef0123456789abcdef")
+	uCloud, _ := url.Parse("openpencil://cloud?url=https%3A%2F%2Fcloud.openpencil.dev%2Fshare%2F12345678-1234-1234-1234-1234567890ab#0123456789abcdef0123456789abcdef")
 	cl, ok := parseCloudDeepLink(uCloud)
 	if !ok || cl.Kind != "share" || cl.ID != "12345678-1234-1234-1234-1234567890ab" {
 		t.Fatalf("parseCloudDeepLink = %#v, %v", cl, ok)
 	}
 
-	uOAuth, _ := url.Parse("open-pencil://oauth/github?code=abc&state=xyz")
+	uOAuth, _ := url.Parse("openpencil://oauth/github?code=abc&state=xyz")
 	oa, ok := parseOAuthDeepLink(uOAuth)
 	if !ok || oa.Provider != "github" || oa.Query != "?code=abc&state=xyz" {
 		t.Fatalf("parseOAuthDeepLink = %#v, %v", oa, ok)
+	}
+
+	// HandleOpenURLs queues openpencil:// links
+	backend.launch.HandleOpenURLs([]string{"openpencil://open?file=sub/card.pen"})
+	dlPending, err := invokeRouter(router, context.Background(), "take_pending_open", nil)
+	if err != nil {
+		t.Fatalf("take_pending_open after HandleOpenURLs: %v", err)
+	}
+	dlFiles := dlPending.([]PendingOpenFile)
+	if len(dlFiles) != 1 || dlFiles[0].Path != "sub/card.pen" || !dlFiles[0].DeepLink {
+		t.Fatalf("unexpected deep-link pending files: %#v", dlFiles)
 	}
 }
 
@@ -310,9 +327,15 @@ func TestFilesGrantsAndFigZstdCompression(t *testing.T) {
 	if err := os.WriteFile(assetPath, []byte("PNGDATA"), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	// allow_save_partial must reject ungranted paths
+	ungrantedPath := filepath.Join(workDir, "ungranted.fig")
+	if _, err := invokeRouter(router, ctx, "allow_save_partial", json.RawMessage(`{"path":`+mustJSON(ungrantedPath)+`}`)); err == nil {
+		t.Fatalf("expected allow_save_partial to reject ungranted path %s", ungrantedPath)
+	}
+
 	backend.grants.Allow(docPath)
 
-	// allow_save_partial
+	// allow_save_partial succeeds once granted
 	partialAny, err := invokeRouter(router, ctx, "allow_save_partial", json.RawMessage(`{"path":`+mustJSON(docPath)+`}`))
 	if err != nil {
 		t.Fatalf("allow_save_partial: %v", err)
@@ -548,6 +571,40 @@ func TestUpdatesSemverAndEmbeddedPubKey(t *testing.T) {
 	}
 }
 
+type mockAppHost struct {
+	mu      sync.Mutex
+	emitted []string
+	evals   chan string
+}
+
+func newMockAppHost() *mockAppHost {
+	return &mockAppHost{evals: make(chan string, 16)}
+}
+
+func (m *mockAppHost) Emit(event string, _ any) error {
+	m.mu.Lock()
+	m.emitted = append(m.emitted, event)
+	m.mu.Unlock()
+	return nil
+}
+func (m *mockAppHost) EmitTo(_, event string, _ any) error { return m.Emit(event, nil) }
+func (m *mockAppHost) CreateWindow(core.WindowOptions) (core.Window, error) {
+	return nil, nil
+}
+func (m *mockAppHost) WindowExists(string) bool     { return false }
+func (m *mockAppHost) FocusWindow(string) error     { return nil }
+func (m *mockAppHost) ShowWindow(string) error      { return nil }
+func (m *mockAppHost) HideWindow(string) error      { return nil }
+func (m *mockAppHost) ReloadWindow(string) error    { return nil }
+func (m *mockAppHost) SetMenu([]core.MenuItem) error { return nil }
+func (m *mockAppHost) EvalWindow(_, js string) error {
+	select {
+	case m.evals <- js:
+	default:
+	}
+	return nil
+}
+
 func TestNetworkValidationAndProxy(t *testing.T) {
 	if isPublicIP(net.ParseIP("127.0.0.1")) {
 		t.Fatalf("loopback should not be public")
@@ -572,7 +629,10 @@ func TestNetworkValidationAndProxy(t *testing.T) {
 	}))
 	defer ts.Close()
 
-	_, router := testBackendAndRouter(t)
+	backend, router := testBackendAndRouter(t)
+	host := newMockAppHost()
+	backend.network.SetApp(host)
+
 	ctx := ipc.WithWindowLabel(context.Background(), "main")
 	reqPayload := map[string]any{
 		"request": map[string]any{
@@ -580,7 +640,7 @@ func TestNetworkValidationAndProxy(t *testing.T) {
 			"url":    ts.URL,
 			"method": "GET",
 		},
-		"onEvent": "__CHANNEL__:42",
+		"onBody": "__CHANNEL__:42",
 	}
 	headAny, err := invokeRouter(router, ctx, "proxy_http_request", json.RawMessage(mustJSON(reqPayload)))
 	if err != nil {
@@ -589,6 +649,37 @@ func TestNetworkValidationAndProxy(t *testing.T) {
 	head := headAny.(ProxyHttpHead)
 	if head.Status != 200 {
 		t.Fatalf("proxy status = %d, want 200", head.Status)
+	}
+	var gotBodyChunk, gotDone bool
+	wantB64 := base64.StdEncoding.EncodeToString([]byte("hello-proxy"))
+	for i := 0; i < 2; i++ {
+		js := <-host.evals
+		if strings.Contains(js, wantB64) && strings.Contains(js, "decodeBinary") {
+			gotBodyChunk = true
+		}
+		if strings.Contains(js, `"done":true`) {
+			gotDone = true
+		}
+	}
+	if !gotBodyChunk || !gotDone {
+		t.Fatalf("expected binary body chunk and done event on __CHANNEL__:42 (gotBodyChunk=%v gotDone=%v)", gotBodyChunk, gotDone)
+	}
+
+	// SSRF protection: public page_resource cannot reach localhost/loopback/private IPs
+	ssrfPayload := map[string]any{
+		"request": map[string]any{
+			"id":            "req-ssrf",
+			"url":           ts.URL,
+			"method":        "GET",
+			"page_resource": map[string]any{"page_url": "https://example.com/"},
+		},
+		"onBody": "__CHANNEL__:43",
+	}
+	if _, err := invokeRouter(router, ctx, "proxy_http_request", json.RawMessage(mustJSON(ssrfPayload))); err == nil {
+		t.Fatalf("expected SSRF check to block loopback target for public page_resource")
+	}
+	if _, err := resolvePublicIPs(context.Background(), "localhost"); err == nil {
+		t.Fatalf("expected resolvePublicIPs(localhost) to fail")
 	}
 }
 
@@ -634,6 +725,266 @@ func TestAgentsSkillsAndHostMCPTokenVector(t *testing.T) {
 	if list, ok := qs.([]PermissionQuestion); !ok || len(list) != 0 {
 		t.Fatalf("expected empty permission questions, got %#v", qs)
 	}
+}
+
+func TestPerWindowCapabilityIsolationScopedFSAndCSP(t *testing.T) {
+	backend, router := testBackendAndRouter(t)
+	policy := BuildOpenPencilIPCPolicy(DefaultAllowedOrigins)
+	router.SetPolicy(policy)
+
+	withWinOrigin := func(label, origin string) context.Context {
+		ctx := ipc.WithNativeWindowLabel(context.Background(), label)
+		return ipc.WithOrigin(ctx, origin)
+	}
+
+	// 1. Permission window isolation
+	permCtx := withWinOrigin("permission", "gouri://localhost")
+	if _, err := invokeRouter(router, permCtx, "permission_questions", nil); err != nil {
+		t.Fatalf("permission window should access permission_questions: %v", err)
+	}
+	if _, err := invokeRouter(router, permCtx, "host_start", json.RawMessage(`{}`)); err == nil {
+		t.Fatalf("permission window must NOT access host_start")
+	}
+	if _, err := invokeRouter(router, permCtx, "credential_read", json.RawMessage(`{}`)); err == nil {
+		t.Fatalf("permission window must NOT access credential_read")
+	}
+	if _, err := invokeRouter(router, permCtx, "plugin:fs|readFile", json.RawMessage(`{"path":"/etc/passwd"}`)); err == nil {
+		t.Fatalf("permission window must NOT access plugin:fs|readFile")
+	}
+
+	// 2. Updater window isolation
+	updCtx := withWinOrigin("updater", "gouri://localhost")
+	if _, err := invokeRouter(router, updCtx, "plugin:updater|close", json.RawMessage(`{"rid":999}`)); err != nil {
+		t.Fatalf("updater window should access plugin:updater|close: %v", err)
+	}
+	if _, err := invokeRouter(router, updCtx, "permission_questions", nil); err == nil {
+		t.Fatalf("updater window must NOT access permission_questions")
+	}
+	if _, err := invokeRouter(router, updCtx, "host_start", json.RawMessage(`{}`)); err == nil {
+		t.Fatalf("updater window must NOT access host_start")
+	}
+
+	// 3. Main window cannot invoke permission_questions, and unknown window/origin is denied
+	mainCtx := withWinOrigin("main", "gouri://localhost")
+	if _, err := invokeRouter(router, mainCtx, "permission_questions", nil); err == nil {
+		t.Fatalf("main window must NOT access permission_questions")
+	}
+	evilCtx := withWinOrigin("main", "https://evil.example.com")
+	if _, err := invokeRouter(router, evilCtx, "font_files", nil); err == nil {
+		t.Fatalf("untrusted origin must be denied by IPCPolicy")
+	}
+	unknownWinCtx := withWinOrigin("web-page-1", "gouri://localhost")
+	if policy.ShouldInjectBridge("web-page-1") {
+		t.Fatalf("web-page-1 must not receive global IPC bridge")
+	}
+	if _, err := invokeRouter(router, unknownWinCtx, "font_files", nil); err == nil {
+		t.Fatalf("unknown window web-page-1 must be denied all IPC commands")
+	}
+
+	// 4. Scoped FSPlugin blocks ungranted/denied paths and permits cache + granted files
+	ungranted := filepath.Join(t.TempDir(), "secret.txt")
+	if err := os.WriteFile(ungranted, []byte("secret"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := invokeRouter(router, mainCtx, "plugin:fs|readFile", json.RawMessage(`{"path":`+mustJSON(ungranted)+`}`)); err == nil {
+		t.Fatalf("scoped FSPlugin must reject ungranted path %s", ungranted)
+	}
+	if _, err := invokeRouter(router, mainCtx, "plugin:fs|mkdir", json.RawMessage(`{"path":"cache/v1","baseDir":`+fmtInt(int(plugin.BaseDirAppLocalData))+`,"recursive":true}`)); err != nil {
+		t.Fatalf("expected cache mkdir to succeed: %v", err)
+	}
+	if _, err := invokeRouter(router, mainCtx, "plugin:fs|writeFile", json.RawMessage(`{"path":"cache/v1/ok.txt","data":[111,107],"baseDir":`+fmtInt(int(plugin.BaseDirAppLocalData))+`}`)); err != nil {
+		t.Fatalf("expected cache writeFile to succeed: %v", err)
+	}
+	backend.grants.Allow(ungranted)
+	if _, err := invokeRouter(router, mainCtx, "plugin:fs|readFile", json.RawMessage(`{"path":`+mustJSON(ungranted)+`}`)); err != nil {
+		t.Fatalf("expected explicitly granted path readFile to succeed: %v", err)
+	}
+
+	// 5. CSP header verification via protocol.NewFromConfig
+	var cfg core.Config
+	if err := json.Unmarshal(configBytes, &cfg); err != nil {
+		t.Fatal(err)
+	}
+	cfg.Assets = fstest.MapFS{
+		"index.html": {Data: []byte("<!doctype html><html><body>ok</body></html>")},
+	}
+	protoRouter, err := protocol.NewFromConfig(cfg, false, nil)
+	if err != nil {
+		t.Fatalf("protocol.NewFromConfig: %v", err)
+	}
+	resp := protoRouter.Handle(context.Background(), "GET", "gouri://localhost/index.html", nil, nil)
+	if resp.StatusCode != 200 {
+		t.Fatalf("protocol status = %d, want 200", resp.StatusCode)
+	}
+	if gotCSP := resp.Headers["Content-Security-Policy"]; gotCSP != cfg.App.Security.CSP {
+		t.Fatalf("Content-Security-Policy = %q, want %q", gotCSP, cfg.App.Security.CSP)
+	}
+}
+
+func TestUpdaterAddPendingAndCheckForUpdate(t *testing.T) {
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{
+			"version": "99.0.0",
+			"pub_date": "2026-12-08T00:00:00Z",
+			"notes": "Test release",
+			"url": "https://example.com/OpenPencil.app.tar.gz",
+			"signature": "dW50cnVzdGVk"
+		}`)
+	}))
+	defer ts.Close()
+
+	backend, router := testBackendAndRouter(t)
+	backend.updates.stableFeed = ts.URL
+
+	resAny, err := invokeRouter(router, context.Background(), "check_for_update", json.RawMessage(`{"channel":"stable"}`))
+	if err != nil {
+		t.Fatalf("check_for_update: %v", err)
+	}
+	meta := resAny.(UpdateMetadata)
+	if meta.RID == 0 || meta.Version != "99.0.0" {
+		t.Fatalf("unexpected UpdateMetadata: %#v", meta)
+	}
+	// Must be registered in updater.Plugin.pending so plugin:updater|close / download / install find it.
+	if _, err := invokeRouter(router, context.Background(), "plugin:updater|close", json.RawMessage(mustJSON(map[string]any{"rid": meta.RID}))); err != nil {
+		t.Fatalf("expected AddPending RID %d to exist in updater.Plugin: %v", meta.RID, err)
+	}
+}
+
+func TestHostACPPermissionQueueAndMCPConsent(t *testing.T) {
+	backend, router := testBackendAndRouter(t)
+	host := newMockAppHost()
+	backend.host.SetApp(host)
+
+	// Wire fake running MCP server with pipe stdin so we can assert consent response is written back
+	pr, pw := io.Pipe()
+	docPath := filepath.Join(t.TempDir(), "mcp-doc.pen")
+	proc := &runningProcess{
+		id:     101,
+		stdin:  pw,
+		isMCP:  true,
+		winLbl: "main",
+	}
+	backend.host.mu.Lock()
+	backend.host.procs[proc.id] = proc
+	backend.host.mu.Unlock()
+
+	consentLine := mustJSON(map[string]any{
+		"type":   "consent",
+		"id":     7,
+		"tool":   "open_document",
+		"access": "write",
+		"path":   docPath,
+		"client": "claude-code",
+	})
+	backend.host.processStdoutLine(proc, consentLine)
+
+	permCtx := ipc.WithWindowLabel(context.Background(), permissionWindowLabel)
+	qsAny, err := invokeRouter(router, permCtx, "permission_questions", nil)
+	if err != nil {
+		t.Fatalf("permission_questions: %v", err)
+	}
+	qs := qsAny.([]PermissionQuestion)
+	if len(qs) != 1 || qs[0].Kind != "file" || qs[0].Path != docPath || !qs[0].Write {
+		t.Fatalf("unexpected queued MCP file permission question: %#v", qs)
+	}
+
+	replyDone := make(chan string, 1)
+	go func() {
+		buf := make([]byte, 256)
+		n, _ := pr.Read(buf)
+		replyDone <- string(buf[:n])
+		_ = pr.Close()
+	}()
+
+	allow := "allow"
+	if _, err := invokeRouter(router, permCtx, "permission_answer", json.RawMessage(mustJSON(map[string]any{
+		"id":     qs[0].ID,
+		"option": allow,
+	}))); err != nil {
+		t.Fatalf("permission_answer: %v", err)
+	}
+	gotReply := <-replyDone
+	if !strings.Contains(gotReply, `"allowed":true`) || !strings.Contains(gotReply, `"id":7`) {
+		t.Fatalf("expected MCP consent reply written to stdin, got %q", gotReply)
+	}
+	if !backend.grants.IsAllowed(docPath) {
+		t.Fatalf("expected allowed open_document tool to grant %s", docPath)
+	}
+
+	// ACP tool permission queue test
+	pr2, pw2 := io.Pipe()
+	gate := newACPGate("claude-code", t.TempDir(), false, func() uint16 { return 0 })
+	acpProc := &runningProcess{
+		id:     102,
+		stdin:  pw2,
+		agent:  "claude-code",
+		gate:   gate,
+		winLbl: "main",
+	}
+	acpReq := `{"jsonrpc":"2.0","id":9,"method":"session/request_permission","params":{"sessionId":"s1","toolCall":{"toolCallId":"tc1","title":"Run bash"},"options":[{"optionId":"allow_1","name":"Allow","kind":"allow_once"},{"optionId":"deny_1","name":"Deny","kind":"reject_once"}]}}`
+	backend.host.processStdoutLine(acpProc, acpReq)
+
+	qs2Any, err := invokeRouter(router, permCtx, "permission_questions", nil)
+	if err != nil {
+		t.Fatalf("permission_questions (ACP): %v", err)
+	}
+	qs2 := qs2Any.([]PermissionQuestion)
+	if len(qs2) != 1 || qs2[0].Kind != "tool" || qs2[0].Agent != "claude-code" {
+		t.Fatalf("unexpected ACP tool permission question: %#v", qs2)
+	}
+	acpDone := make(chan string, 1)
+	go func() {
+		buf := make([]byte, 512)
+		n, _ := pr2.Read(buf)
+		acpDone <- string(buf[:n])
+		_ = pr2.Close()
+	}()
+	if _, err := invokeRouter(router, permCtx, "permission_answer", json.RawMessage(mustJSON(map[string]any{
+		"id":     qs2[0].ID,
+		"option": "allow_1",
+	}))); err != nil {
+		t.Fatalf("permission_answer (ACP): %v", err)
+	}
+	gotACP := <-acpDone
+	if !strings.Contains(gotACP, `"optionId":"allow_1"`) {
+		t.Fatalf("expected ACP selected option response, got %q", gotACP)
+	}
+}
+
+func TestMenuCheckmarksPropagateToCoreMenuItem(t *testing.T) {
+	backend, router := testBackendAndRouter(t)
+	if _, err := invokeRouter(router, context.Background(), "set_native_menu_features", json.RawMessage(`{"features":["rulers"]}`)); err != nil {
+		t.Fatalf("set_native_menu_features: %v", err)
+	}
+	if _, err := invokeRouter(router, context.Background(), "set_native_menu_checked", json.RawMessage(`{"id":"view-rulers","checked":false}`)); err != nil {
+		t.Fatalf("set_native_menu_checked: %v", err)
+	}
+	var findItem func(items []core.MenuItem, id string) *core.MenuItem
+	findItem = func(items []core.MenuItem, id string) *core.MenuItem {
+		for i := range items {
+			if items[i].ID == id {
+				return &items[i]
+			}
+			if sub := findItem(items[i].Submenu, id); sub != nil {
+				return sub
+			}
+		}
+		return nil
+	}
+	item := findItem(backend.menu.InitialMenu(), "view-rulers")
+	if item == nil || item.Checked == nil || *item.Checked != false {
+		t.Fatalf("expected view-rulers MenuItem.Checked = false, got %#v", item)
+	}
+	backend.menu.ToggleIfCheckbox("view-rulers")
+	item2 := findItem(backend.menu.InitialMenu(), "view-rulers")
+	if item2 == nil || item2.Checked == nil || *item2.Checked != true {
+		t.Fatalf("expected view-rulers MenuItem.Checked = true after toggle, got %#v", item2)
+	}
+}
+
+func fmtInt(n int) string {
+	return strconv.Itoa(n)
 }
 
 func mustJSON(v any) string {

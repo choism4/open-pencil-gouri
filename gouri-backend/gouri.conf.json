@@ -16,11 +16,23 @@
         "resizable": true,
         "visible": true,
         "titleBarStyle": "Overlay",
-        "hiddenTitle": true
+        "hiddenTitle": true,
+        "trafficLightPosition": {
+          "x": 14,
+          "y": 21
+        }
       }
     ],
     "security": {
-      "csp": "default-src 'self' gouri: data: blob:; script-src 'self' 'unsafe-eval' 'wasm-unsafe-eval' gouri: blob:; worker-src 'self' gouri: blob:; child-src 'self' gouri: blob:; frame-src 'self' gouri: blob: data:; connect-src 'self' gouri: ipc: http://ipc.localhost * ws: wss: data: blob:; img-src 'self' gouri: * data: blob:; media-src 'self' gouri: * data: blob:; font-src 'self' gouri: * data: blob:; style-src 'self' 'unsafe-inline' gouri: * data: blob:; object-src 'none'; base-uri 'self'; form-action 'self'"
+      "csp": "default-src 'self' gouri: data: blob:; script-src 'self' 'unsafe-eval' 'wasm-unsafe-eval' gouri: blob:; worker-src 'self' gouri: blob:; child-src 'self' blob: gouri:; frame-src 'self' gouri: blob: data:; connect-src 'self' gouri: ipc: http://ipc.localhost * ws: wss: data: blob:; img-src 'self' gouri: * data: blob:; media-src 'self' gouri: * data: blob:; font-src 'self' gouri: * data: blob:; style-src 'self' 'unsafe-inline' gouri: * data: blob:; object-src 'none'; base-uri 'self'; form-action 'self'"
+    }
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDU4QzBCRjBFNzhFNEVEMDEKUldRQjdlUjREci9BV0hLaEJPeG5tRXdsWkhQWFdEa0VxcEtNR1o1S2VJeGlKU1VDTldQTi9wYncK",
+      "endpoints": [
+        "https://github.com/open-pencil/open-pencil/releases/latest/download/latest.json"
+      ]
     }
   },
   "bundle": {
@@ -29,6 +41,68 @@
     ],
     "resources": {
       "../dist": "dist"
+    },
+    "macOS": {
+      "entitlements": "../desktop/Entitlements.plist",
+      "infoPlist": {
+        "LSMinimumSystemVersion": "13.0",
+        "NSAppTransportSecurity": {
+          "NSAllowsLocalNetworking": true
+        },
+        "NSMicrophoneUsageDescription": "OpenPencil uses the microphone for voice calls with people in a shared room.",
+        "CFBundleURLTypes": [
+          {
+            "CFBundleURLName": "net.dannote.open-pencil",
+            "CFBundleURLSchemes": [
+              "openpencil"
+            ]
+          }
+        ],
+        "CFBundleDocumentTypes": [
+          {
+            "CFBundleTypeName": "Pencil Design File",
+            "CFBundleTypeRole": "Editor",
+            "LSHandlerRank": "Alternate",
+            "CFBundleTypeExtensions": ["pen"]
+          },
+          {
+            "CFBundleTypeName": "Sketch Document",
+            "CFBundleTypeRole": "Editor",
+            "LSHandlerRank": "Alternate",
+            "CFBundleTypeExtensions": ["sketch"]
+          },
+          {
+            "CFBundleTypeName": "Figma Design File",
+            "CFBundleTypeRole": "Editor",
+            "LSHandlerRank": "Alternate",
+            "CFBundleTypeExtensions": ["fig"]
+          },
+          {
+            "CFBundleTypeName": "FigJam Board",
+            "CFBundleTypeRole": "Editor",
+            "LSHandlerRank": "Alternate",
+            "CFBundleTypeExtensions": ["jam"]
+          },
+          {
+            "CFBundleTypeName": "Figma Slides Deck",
+            "CFBundleTypeRole": "Editor",
+            "LSHandlerRank": "Alternate",
+            "CFBundleTypeExtensions": ["deck"]
+          },
+          {
+            "CFBundleTypeName": "draw.io Diagram",
+            "CFBundleTypeRole": "Editor",
+            "LSHandlerRank": "Alternate",
+            "CFBundleTypeExtensions": ["drawio", "dio"]
+          },
+          {
+            "CFBundleTypeName": "Mermaid Diagram",
+            "CFBundleTypeRole": "Viewer",
+            "LSHandlerRank": "Alternate",
+            "CFBundleTypeExtensions": ["mmd", "mermaid"]
+          }
+        ]
+      }
     }
   }
 }

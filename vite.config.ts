@@ -89,6 +89,10 @@ export default defineConfig(async ({ command, mode }) => {
           {
             find: /^@tauri-apps\/plugin-deep-link$/,
             replacement: resolve(gouriCompatRoot, 'plugin-deep-link.js')
+          },
+          {
+            find: /^@tauri-apps\/plugin-opener$/,
+            replacement: resolve(gouriCompatRoot, 'plugin-opener.js')
           }
         ]
       : []

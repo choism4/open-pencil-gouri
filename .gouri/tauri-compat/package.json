@@ -77,6 +77,11 @@
       "import": "./plugin-shell.js",
       "default": "./plugin-shell.js"
     },
+    "./plugin-opener": {
+      "types": "./plugin-opener.d.ts",
+      "import": "./plugin-opener.js",
+      "default": "./plugin-opener.js"
+    },
     "./plugin-process": {
       "types": "./plugin-process.d.ts",
       "import": "./plugin-process.js",
@@ -131,6 +136,11 @@
       "types": "./plugin-sql.d.ts",
       "import": "./plugin-sql.js",
       "default": "./plugin-sql.js"
+    },
+    "./plugin-log": {
+      "types": "./plugin-log.d.ts",
+      "import": "./plugin-log.js",
+      "default": "./plugin-log.js"
     }
   },
   "typesVersions": {
@@ -148,6 +158,7 @@
       "plugin-clipboard": ["./plugin-clipboard.d.ts"],
       "plugin-clipboard-manager": ["./plugin-clipboard.d.ts"],
       "plugin-shell": ["./plugin-shell.d.ts"],
+      "plugin-opener": ["./plugin-opener.d.ts"],
       "plugin-process": ["./plugin-process.d.ts"],
       "plugin-updater": ["./plugin-updater.d.ts"],
       "plugin-notification": ["./plugin-notification.d.ts"],
@@ -158,7 +169,8 @@
       "plugin-autostart": ["./plugin-autostart.d.ts"],
       "plugin-window-state": ["./plugin-window-state.d.ts"],
       "plugin-deep-link": ["./plugin-deep-link.d.ts"],
-      "plugin-sql": ["./plugin-sql.d.ts"]
+      "plugin-sql": ["./plugin-sql.d.ts"],
+      "plugin-log": ["./plugin-log.d.ts"]
     }
   },
   "scripts": {

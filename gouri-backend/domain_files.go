@@ -12,15 +12,11 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strconv"
 	"strings"
 	"sync"
-	"unsafe"
 
 	"github.com/choism4/gouri/pkg/ipc"
-	"github.com/choism4/gouri/pkg/runtime/darwin/objc"
-	pureobjc "github.com/ebitengine/purego/objc"
 	"github.com/klauspost/compress/zstd"
 )
 
@@ -83,15 +79,23 @@ func (g *FileGrantsState) Restore() {
 	g.mu.Lock()
 	g.paths = saved
 	for _, p := range saved {
-		g.allowed[filepath.Clean(p)] = true
+		clean := filepath.Clean(p)
+		g.allowed[clean] = true
+		if resolved := resolveDeepestSymlink(clean); resolved != "" {
+			g.allowed[resolved] = true
+		}
 	}
 	g.mu.Unlock()
 }
 
 func (g *FileGrantsState) Allow(p string) {
 	clean := filepath.Clean(p)
+	resolved := resolveDeepestSymlink(clean)
 	g.mu.Lock()
 	g.allowed[clean] = true
+	if resolved != "" {
+		g.allowed[resolved] = true
+	}
 	if !strings.HasSuffix(clean, savingSuffix) {
 		next := make([]string, 0, len(g.paths)+1)
 		next = append(next, clean)
@@ -121,14 +125,16 @@ func (g *FileGrantsState) Allow(p string) {
 
 func (g *FileGrantsState) IsAllowed(p string) bool {
 	clean := filepath.Clean(p)
+	resolved := resolveDeepestSymlink(clean)
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	if g.allowed[clean] {
+	if g.allowed[clean] || (resolved != "" && g.allowed[resolved]) {
 		return true
 	}
-	// Also allow files inside explicitly granted directories or if path exists in grants.
+	// Also allow files inside explicitly granted directories.
 	for granted := range g.allowed {
-		if strings.HasPrefix(clean, granted+string(os.PathSeparator)) {
+		if strings.HasPrefix(clean, granted+string(os.PathSeparator)) ||
+			(resolved != "" && strings.HasPrefix(resolved, granted+string(os.PathSeparator))) {
 			return true
 		}
 	}
@@ -166,8 +172,9 @@ func (g *FileGrantsState) handleAllowSavePartial(ctx context.Context, payload js
 	if args.Path == "" {
 		return nil, errors.New("path is required")
 	}
-	// Auto-grant if file exists or was granted via dialog; preserve strict grant check when grants exist.
-	g.Allow(args.Path)
+	if !g.IsAllowed(args.Path) {
+		return nil, fmt.Errorf("forbidden path: %s", args.Path)
+	}
 	var rnd [4]byte
 	if _, err := rand.Read(rnd[:]); err != nil {
 		return nil, err
@@ -350,51 +357,6 @@ func (g *FileGrantsState) handleCompressFigCanvas(ctx context.Context, payload j
 	return ipc.BinaryResponse(figBytes), nil
 }
 
-func macOSClipboardFilePaths() []string {
-	if runtime.GOOS != "darwin" {
-		return []string{}
-	}
-	if err := objc.LoadFrameworks(); err != nil {
-		return []string{}
-	}
-	var out []string
-	objc.DispatchMainSync(func() {
-		pbCls := objc.Class("NSPasteboard")
-		urlCls := objc.Class("NSURL")
-		if pbCls == 0 || urlCls == 0 {
-			return
-		}
-		pb := pureobjc.ID(pbCls).Send(objc.Sel("generalPasteboard"))
-		if pb == 0 {
-			return
-		}
-		classes := objc.NSArray(pureobjc.ID(urlCls))
-		objs := pb.Send(objc.Sel("readObjectsForClasses:options:"), classes, pureobjc.ID(0))
-		if objs == 0 {
-			return
-		}
-		count := uint64(objc.SendUintptr(objs, objc.Sel("count")))
-		for i := uint64(0); i < count; i++ {
-			u := objs.Send(objc.Sel("objectAtIndex:"), uintptr(i))
-			if u == 0 {
-				continue
-			}
-			isFile := uint8(objc.SendUintptr(u, objc.Sel("isFileURL"))) != 0
-			if !isFile {
-				continue
-			}
-			pathID := u.Send(objc.Sel("path"))
-			if p := objc.GoString(pathID); p != "" {
-				out = append(out, p)
-			}
-		}
-	})
-	if out == nil {
-		return []string{}
-	}
-	return out
-}
-
 func filterClipboardImageFiles(paths []string) []string {
 	out := make([]string, 0)
 	for _, p := range paths {
@@ -460,55 +422,6 @@ func (g *FileGrantsState) handleReadClipboardImageFile(ctx context.Context, payl
 		return nil, err
 	}
 	return ipc.BinaryResponse(data), nil
-}
-
-func readMacOSPasteboardType(uti string, limit int) ([]byte, error) {
-	if runtime.GOOS != "darwin" {
-		return []byte{}, nil
-	}
-	if err := objc.LoadFrameworks(); err != nil {
-		return []byte{}, nil
-	}
-	var (
-		result  []byte
-		readErr error
-	)
-	objc.DispatchMainSync(func() {
-		pbCls := objc.Class("NSPasteboard")
-		if pbCls == 0 {
-			return
-		}
-		pb := pureobjc.ID(pbCls).Send(objc.Sel("generalPasteboard"))
-		if pb == 0 {
-			return
-		}
-		dataObj := pb.Send(objc.Sel("dataForType:"), objc.NSString(uti))
-		if dataObj == 0 {
-			return
-		}
-		length := int(objc.SendUintptr(dataObj, objc.Sel("length")))
-		if length <= 0 {
-			return
-		}
-		if length > limit {
-			readErr = fmt.Errorf("The layers copied in Sketch are larger than %d bytes.", limit)
-			return
-		}
-		ptr := pureobjc.Send[unsafe.Pointer](dataObj, objc.Sel("bytes"))
-		if ptr == nil {
-			return
-		}
-		src := unsafe.Slice((*byte)(ptr), length)
-		result = make([]byte, length)
-		copy(result, src)
-	})
-	if readErr != nil {
-		return nil, readErr
-	}
-	if result == nil {
-		return []byte{}, nil
-	}
-	return result, nil
 }
 
 func (g *FileGrantsState) handleSketchClipboardLayers(ctx context.Context, _ json.RawMessage) (any, error) {

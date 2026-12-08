@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -36,6 +38,8 @@ type UpdatesState struct {
 	pubkey         string
 	httpClient     *http.Client
 	plugin         *updater.Plugin
+	stableFeed     string
+	nightlyFeed    string
 
 	mu      sync.Mutex
 	nextRID atomic.Uint64
@@ -49,6 +53,8 @@ func NewUpdatesState(caps DesktopCapabilities, currentVersion, pubkey string, up
 		pubkey:         strings.TrimSpace(pubkey),
 		httpClient:     &http.Client{Timeout: 15 * time.Second},
 		plugin:         up,
+		stableFeed:     stableFeedURL,
+		nightlyFeed:    nightlyFeedURL,
 		pending:        make(map[uint64]UpdateMetadata),
 	}
 }
@@ -119,6 +125,31 @@ func parseSemverParts(v string) semverParts {
 	return out
 }
 
+func resolveUpdateArtifact(m updater.Manifest) (dlURL, shaHex, sig string) {
+	candidates := []string{
+		updater.DefaultTarget(),
+		runtime.GOOS + "-" + runtime.GOARCH,
+		runtime.GOOS,
+	}
+	if runtime.GOOS == "darwin" {
+		if runtime.GOARCH == "arm64" {
+			candidates = append(candidates, "macos-aarch64", "macos-arm64")
+		} else {
+			candidates = append(candidates, "macos-x86_64", "macos-x64")
+		}
+	}
+	for _, key := range candidates {
+		if art, ok := m.Platforms[key]; ok && strings.TrimSpace(art.URL) != "" {
+			s := strings.TrimSpace(art.Signature)
+			if s == "" {
+				s = strings.TrimSpace(m.Signature)
+			}
+			return strings.TrimSpace(art.URL), strings.TrimSpace(art.SHA256), s
+		}
+	}
+	return strings.TrimSpace(m.URL), strings.TrimSpace(m.SHA256), strings.TrimSpace(m.Signature)
+}
+
 func (u *UpdatesState) handleCheckForUpdate(ctx context.Context, payload json.RawMessage) (any, error) {
 	if !u.capabilities.SelfUpdate {
 		return nil, errors.New("This build does not update itself")
@@ -130,12 +161,12 @@ func (u *UpdatesState) handleCheckForUpdate(ctx context.Context, payload json.Ra
 		return nil, err
 	}
 	channel := strings.ToLower(strings.TrimSpace(args.Channel))
-	feedURL := stableFeedURL
+	feedURL := u.stableFeed
 	switch channel {
 	case "stable":
-		feedURL = stableFeedURL
+		feedURL = u.stableFeed
 	case "nightly":
-		feedURL = nightlyFeedURL
+		feedURL = u.nightlyFeed
 	default:
 		return nil, fmt.Errorf("unknown update channel: %q", args.Channel)
 	}
@@ -153,10 +184,18 @@ func (u *UpdatesState) handleCheckForUpdate(ctx context.Context, payload json.Ra
 	if resp.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("update feed returned HTTP %d", resp.StatusCode)
 	}
-	var raw map[string]any
-	if err := json.NewDecoder(resp.Body).Decode(&raw); err != nil {
+	var rawBytes []byte
+	rawBytes, err = readBoundedBody(resp.Body, 2*1024*1024)
+	if err != nil {
 		return nil, err
 	}
+	var raw map[string]any
+	if err := json.Unmarshal(rawBytes, &raw); err != nil {
+		return nil, err
+	}
+	var manifest updater.Manifest
+	_ = json.Unmarshal(rawBytes, &manifest)
+
 	versionStr, _ := raw["version"].(string)
 	if versionStr == "" || !offersUpdate(channel, u.currentVersion, versionStr) {
 		return nil, nil
@@ -168,7 +207,33 @@ func (u *UpdatesState) handleCheckForUpdate(ctx context.Context, payload json.Ra
 	if b, ok := raw["notes"].(string); ok && b != "" {
 		bodyPtr = &b
 	}
-	rid := u.nextRID.Add(1)
+
+	dlURL, shaHex, sig := resolveUpdateArtifact(manifest)
+	var rid uint64
+	if u.plugin != nil {
+		dateStr := ""
+		if datePtr != nil {
+			dateStr = *datePtr
+		}
+		bodyStr := ""
+		if bodyPtr != nil {
+			bodyStr = *bodyPtr
+		}
+		rid = u.plugin.AddPending(updater.UpdateInfo{
+			Available:      true,
+			CurrentVersion: u.currentVersion,
+			Version:        versionStr,
+			Date:           dateStr,
+			Body:           bodyStr,
+			DownloadURL:    dlURL,
+			SHA256:         shaHex,
+			Signature:      sig,
+			RawJSON:        raw,
+		})
+	} else {
+		rid = u.nextRID.Add(1)
+	}
+
 	meta := UpdateMetadata{
 		RID:            rid,
 		CurrentVersion: u.currentVersion,
@@ -181,4 +246,8 @@ func (u *UpdatesState) handleCheckForUpdate(ctx context.Context, payload json.Ra
 	u.pending[rid] = meta
 	u.mu.Unlock()
 	return meta, nil
+}
+
+func readBoundedBody(r io.Reader, limit int64) ([]byte, error) {
+	return io.ReadAll(io.LimitReader(r, limit))
 }

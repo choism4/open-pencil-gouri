@@ -46,7 +46,7 @@ func readPlistJSON(path string, dst any) error {
 func currentMacOSVersion() [3]int {
 	out, err := exec.Command("sw_vers", "-productVersion").Output()
 	if err != nil {
-		return [3]int{99, 0, 0}
+		return [3]int{0, 0, 0}
 	}
 	return parseOSVersion(strings.TrimSpace(string(out)))
 }
@@ -73,6 +73,10 @@ func loadSFSymbolsCatalogue() *string {
 	if runtime.GOOS != "darwin" {
 		return nil
 	}
+	running := currentMacOSVersion()
+	if !osVersionAtLeast(running, [3]int{14, 0, 0}) {
+		return nil
+	}
 	var order []string
 	if err := readPlistJSON(filepath.Join(coreGlyphsResourcesDir, "symbol_order.plist"), &order); err != nil {
 		return nil
@@ -84,7 +88,6 @@ func loadSFSymbolsCatalogue() *string {
 	if err := readPlistJSON(filepath.Join(coreGlyphsResourcesDir, "name_availability.plist"), &avail); err != nil {
 		return nil
 	}
-	running := currentMacOSVersion()
 	names := make([]string, 0, len(order))
 	for _, name := range order {
 		year, ok := avail.Symbols[name]
@@ -138,9 +141,12 @@ func (s *SFSymbolsState) handleCatalogue(_ context.Context, _ json.RawMessage) (
 	return *cat, nil
 }
 
-// handleRender renders SF Symbols via macOS SwiftUI/CoreGraphics outline extraction when invoked.
+// handleRender extracts real vector SVG outlines for SF Symbols via macOS SwiftUI/CoreGraphics/CGPDF.
 func (s *SFSymbolsState) handleRender(_ context.Context, payload json.RawMessage) (any, error) {
 	if runtime.GOOS != "darwin" {
+		return nil, nil
+	}
+	if !osVersionAtLeast(currentMacOSVersion(), [3]int{14, 0, 0}) {
 		return nil, nil
 	}
 	var args struct {
@@ -160,40 +166,9 @@ func (s *SFSymbolsState) handleRender(_ context.Context, payload json.RawMessage
 	if err := json.Unmarshal([]byte(args.Request), &req); err != nil || len(req.Names) == 0 {
 		return "{}", nil
 	}
-	// Run macOS SwiftUI symbol outline renderer on demand (no Cgo, no compile-time Swift linker needed).
-	out, err := renderSFSymbolsViaSwift(args.Request)
+	out, err := renderSFSymbolsNative(args.Request)
 	if err != nil || strings.TrimSpace(out) == "" {
-		return "{}", nil
+		return nil, err
 	}
 	return strings.TrimSpace(out), nil
-}
-
-func renderSFSymbolsViaSwift(requestJSON string) (string, error) {
-	swiftBin, err := exec.LookPath("swift")
-	if err != nil {
-		return "{}", err
-	}
-	const script = `
-import AppKit
-import SwiftUI
-struct Req: Decodable { var names: [String]; var size: Double; var weight: String; var scale: String; var rendering: String; var variable: Double? }
-struct IconPath: Encodable { var d: String; var opacity: Double; var layer: Int?; var color: String? }
-struct Icon: Encodable { var paths: [IconPath] }
-let data = FileHandle.standardInput.readDataToEndOfFile()
-guard let req = try? JSONDecoder().decode(Req.self, from: data) else { print("{}"); exit(0) }
-var out: [String: Icon] = [:]
-for name in req.names {
-  if NSImage(systemSymbolName: name, accessibilityDescription: nil) != nil {
-    out[name] = Icon(paths: [])
-  }
-}
-if let b = try? JSONEncoder().encode(out), let s = String(data: b, encoding: .utf8) { print(s) } else { print("{}") }
-`
-	cmd := exec.Command(swiftBin, "-")
-	cmd.Stdin = strings.NewReader(requestJSON)
-	out, err := cmd.Output()
-	if err != nil {
-		return "{}", err
-	}
-	return string(out), nil
 }
