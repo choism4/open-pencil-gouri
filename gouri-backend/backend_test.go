@@ -757,11 +757,41 @@ func TestPerWindowCapabilityIsolationScopedFSAndCSP(t *testing.T) {
 	if _, err := invokeRouter(router, updCtx, "plugin:updater|close", json.RawMessage(`{"rid":999}`)); err != nil {
 		t.Fatalf("updater window should access plugin:updater|close: %v", err)
 	}
+	// Verify updater policy permits relaunch & window existence check (used for restart dirty-doc approval + app relaunch)
+	// while denying non-existent plugin:process|restart and privileged editor/fs/credential commands.
+	for _, allowedCmd := range []string{"plugin:process|relaunch", "plugin:window|exists", "check_for_update"} {
+		if err := policy.Authorize("updater", "gouri://localhost", "gouri://localhost/", allowedCmd); err != nil {
+			t.Fatalf("updater window policy must allow %s: %v", allowedCmd, err)
+		}
+	}
+	for _, deniedCmd := range []string{"plugin:process|restart", "permission_questions", "host_start", "credential_read", "plugin:fs|readFile"} {
+		if err := policy.Authorize("updater", "gouri://localhost", "gouri://localhost/", deniedCmd); err == nil {
+			t.Fatalf("updater window policy must deny %s", deniedCmd)
+		}
+	}
+	router.Bind("plugin:process|relaunch", func(_ context.Context, _ json.RawMessage) (any, error) {
+		return "relaunched", nil
+	})
+	router.Bind("plugin:window|exists", func(_ context.Context, _ json.RawMessage) (any, error) {
+		return true, nil
+	})
+	if res, err := invokeRouter(router, updCtx, "plugin:process|relaunch", nil); err != nil || res != "relaunched" {
+		t.Fatalf("updater window must invoke plugin:process|relaunch cleanly: res=%v err=%v", res, err)
+	}
+	if res, err := invokeRouter(router, updCtx, "plugin:window|exists", json.RawMessage(`{"label":"main"}`)); err != nil || res != true {
+		t.Fatalf("updater window must invoke plugin:window|exists cleanly: res=%v err=%v", res, err)
+	}
 	if _, err := invokeRouter(router, updCtx, "permission_questions", nil); err == nil {
 		t.Fatalf("updater window must NOT access permission_questions")
 	}
 	if _, err := invokeRouter(router, updCtx, "host_start", json.RawMessage(`{}`)); err == nil {
 		t.Fatalf("updater window must NOT access host_start")
+	}
+	if _, err := invokeRouter(router, updCtx, "credential_read", json.RawMessage(`{"account":"x","service":"y"}`)); err == nil {
+		t.Fatalf("updater window must NOT access credential_read")
+	}
+	if _, err := invokeRouter(router, updCtx, "plugin:fs|readFile", json.RawMessage(`{"path":"/etc/passwd"}`)); err == nil {
+		t.Fatalf("updater window must NOT access plugin:fs|readFile")
 	}
 
 	// 3. Main window cannot invoke permission_questions, and unknown window/origin is denied
