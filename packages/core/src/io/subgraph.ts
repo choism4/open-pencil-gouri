@@ -1,0 +1,357 @@
+import { SceneGraph, type SceneNode } from '@open-pencil/scene-graph'
+import { copyImages } from '@open-pencil/scene-graph/images'
+import {
+  createPatternSourceLookup,
+  resolvedPatternSourceIds
+} from '@open-pencil/scene-graph/paints'
+import {
+  copyVariableTables,
+  layerDependencies,
+  type LayerDependencies
+} from '@open-pencil/scene-graph/transfer'
+
+import type { ExportTarget } from './types'
+
+export interface ExtractOptions {
+  /** Every variant of an instance's set, not only its main component, so it can switch variant. */
+  componentSets?: boolean
+  /**
+   * Use the source's variables, collections, and images instead of copies, for a read-only view
+   * rebuilt often, such as preview's. A copy may change its tables without touching the source.
+   */
+  shareTables?: boolean
+  /**
+   * Use the source's layers instead of copies wherever the extracted graph keeps them as they
+   * are, for a graph that is drawn and then dropped. The root, pages, the layers in `ownLayers`,
+   * and those whose parent or children the extraction trims get shallow copies, so changing one's
+   * own fields leaves the source alone; nothing may change a shared layer or a value inside one.
+   */
+  shareNodes?: boolean
+  /** Layers always copied when `shareNodes` is set, such as the ones a raster export places. */
+  ownLayers?: ReadonlySet<string>
+}
+
+export interface ExtractedGraph {
+  graph: SceneGraph
+  pageId: string | null
+  nodeIds: string[]
+}
+
+function cloneIntoGraph(
+  source: SceneGraph,
+  ids: Set<string>,
+  { shareTables = false, shareNodes = false, ownLayers }: ExtractOptions = {}
+): SceneGraph {
+  const graph = new SceneGraph()
+  graph.rootId = source.rootId
+  graph.nodes = new Map()
+  graph.images = new Map()
+  graph.variables = new Map()
+  graph.variableCollections = new Map()
+  graph.figKiwiVersion = source.figKiwiVersion
+  graph.figSchemaDeflated = source.figSchemaDeflated
+  graph.documentColorSpace = source.documentColorSpace
+  graph.documentKind = source.documentKind
+
+  const dependencies = layerDependencies(
+    source,
+    [...ids].flatMap((id) => source.getNode(id) ?? [])
+  )
+  for (const style of dependencies.styles) ids.add(style.id)
+
+  for (const id of byDepth(source, ids)) {
+    const node = source.getNode(id)
+    if (!node) continue
+    const copy = layerIn(source, node, ids, shareNodes, ownLayers)
+    graph.nodes.set(id, copy)
+    // Syncing and swapping find an instance through its component's index.
+    if (copy.type === 'INSTANCE' && copy.componentId) {
+      const instances = graph.instanceIndex.get(copy.componentId) ?? new Set<string>()
+      instances.add(id)
+      graph.instanceIndex.set(copy.componentId, instances)
+    }
+    if (copy.type === 'CONNECTOR') graph.connectorIds.add(id)
+  }
+
+  if (shareTables) {
+    graph.images = source.images
+    graph.variables = source.variables
+    graph.variableCollections = source.variableCollections
+  } else copyReferencedTables(source, graph, dependencies)
+
+  graph.clearAbsPosCache()
+  return graph
+}
+
+/** The images and variables the copied layers use, with their collections, copied in. */
+function copyReferencedTables(
+  source: SceneGraph,
+  graph: SceneGraph,
+  { images, variables, collections }: LayerDependencies
+): void {
+  copyImages(source.images, graph.images, images)
+  copyVariableTables(graph, variables, collections, () => [source])
+}
+
+/** `ids` from the root down, each after the layers above it. */
+function byDepth(source: SceneGraph, ids: ReadonlySet<string>): string[] {
+  const depths = new Map<string, number>()
+  for (const id of ids)
+    depths.set(id, id === source.rootId ? -1 : depthOf(source, source.getNode(id)))
+  return [...ids].sort((a, b) => (depths.get(a) ?? 0) - (depths.get(b) ?? 0))
+}
+
+/**
+ * `node` as the extracted graph holds it, under the parent and over the children among `ids`: a
+ * copy, or with `shareNodes` the source's own layer when the extraction keeps it as it is.
+ */
+function layerIn(
+  source: SceneGraph,
+  node: SceneNode,
+  ids: ReadonlySet<string>,
+  shareNodes: boolean,
+  ownLayers: ReadonlySet<string> | undefined
+): SceneNode {
+  const isRoot = node.id === source.rootId
+  // A layer whose parent is left out hangs from the root.
+  let parentId: string | null = null
+  if (!isRoot) parentId = node.parentId && ids.has(node.parentId) ? node.parentId : source.rootId
+  const childIds = node.childIds.filter((childId) => ids.has(childId))
+  const restructured = parentId !== node.parentId || childIds.length !== node.childIds.length
+  if (shareNodes && !isRoot && !restructured && node.type !== 'CANVAS' && !ownLayers?.has(node.id))
+    return node
+  const copy = shareNodes ? { ...node } : structuredClone(node)
+  copy.parentId = parentId
+  copy.childIds = childIds
+  return copy
+}
+
+function depthOf(source: SceneGraph, node: ReturnType<SceneGraph['getNode']>): number {
+  let depth = 0
+  let current = node
+  while (current?.parentId) {
+    depth += 1
+    current = source.getNode(current.parentId)
+  }
+  return depth
+}
+
+function collectDescendants(
+  source: SceneGraph,
+  id: string,
+  out: Set<string>,
+  expanded: Set<string>
+) {
+  if (expanded.has(id)) {
+    return
+  }
+  expanded.add(id)
+  out.add(id)
+  const node = source.getNode(id)
+  if (!node) {
+    return
+  }
+  for (const childId of node.childIds) {
+    collectDescendants(source, childId, out, expanded)
+  }
+}
+
+function collectAncestors(source: SceneGraph, id: string, out: Set<string>) {
+  let current = source.getNode(id)
+  while (current?.parentId) {
+    out.add(current.parentId)
+    current = source.getNode(current.parentId)
+  }
+}
+
+function resolveInstanceComponentId(source: SceneGraph, componentId: string): string {
+  const seen = new Set<string>()
+  let currentId = componentId
+  while (!seen.has(currentId)) {
+    seen.add(currentId)
+    const node = source.getNode(currentId)
+    if (node?.type !== 'INSTANCE' || !node.componentId) return currentId
+    currentId = node.componentId
+  }
+  return componentId
+}
+
+function collectComponentDependencies(
+  source: SceneGraph,
+  ids: Set<string>,
+  expanded: Set<string>,
+  { componentSets = false }: ExtractOptions = {}
+) {
+  const findPatternSource = createPatternSourceLookup(source)
+  let changed = true
+  while (changed) {
+    changed = false
+    for (const id of Array.from(ids)) {
+      const node = source.getNode(id)
+      if (!node) {
+        continue
+      }
+      for (const dependency of nodeDependencies(source, node, componentSets, findPatternSource)) {
+        if (expanded.has(dependency)) {
+          continue
+        }
+        const before = ids.size
+        collectAncestors(source, dependency, ids)
+        collectDescendants(source, dependency, ids, expanded)
+        changed ||= ids.size !== before
+      }
+    }
+  }
+}
+
+function nodeDependencies(
+  source: SceneGraph,
+  node: SceneNode,
+  componentSets: boolean,
+  findPatternSource: (sourceId: string) => SceneNode | null
+): string[] {
+  const patterns = resolvedPatternSourceIds(node, findPatternSource)
+  if (node.type !== 'INSTANCE' || !node.componentId) {
+    return patterns
+  }
+  const componentId = resolveInstanceComponentId(source, node.componentId)
+  const component = source.getNode(componentId)
+  const set = component?.parentId ? source.getNode(component.parentId) : undefined
+  const dependency = componentSets && set?.type === 'COMPONENT_SET' ? set.id : componentId
+  return [dependency, ...patterns]
+}
+
+export function findPageId(source: SceneGraph, nodeId: string): string | null {
+  let current = source.getNode(nodeId)
+  while (current?.parentId) {
+    const parent = source.getNode(current.parentId)
+    if (!parent) return null
+    if (parent.type === 'CANVAS') return parent.id
+    current = parent
+  }
+  return current?.type === 'CANVAS' ? current.id : null
+}
+
+/** The page child containing `nodeId`, or the node itself when it is a page child. */
+export function findPageChildId(source: SceneGraph, nodeId: string): string | null {
+  let current = source.getNode(nodeId)
+  while (current?.parentId) {
+    const parent = source.getNode(current.parentId)
+    if (parent?.type === 'CANVAS') return current.id
+    current = parent
+  }
+  return null
+}
+
+function ancestorChain(source: SceneGraph, id: string): string[] {
+  const chain: string[] = []
+  let current = source.getNode(id)
+  while (current?.parentId) {
+    chain.push(current.parentId)
+    current = source.getNode(current.parentId)
+  }
+  return chain.reverse()
+}
+
+function collectSelectionIds(
+  source: SceneGraph,
+  nodeIds: string[],
+  options: ExtractOptions = {}
+): Set<string> {
+  const ids = new Set<string>([source.rootId])
+  const expanded = new Set<string>()
+  const pageIds = new Set<string>()
+
+  for (const nodeId of nodeIds) {
+    const node = source.getNode(nodeId)
+    if (!node) continue
+    for (const ancestorId of ancestorChain(source, nodeId)) {
+      ids.add(ancestorId)
+      const ancestor = source.getNode(ancestorId)
+      if (ancestor?.type === 'CANVAS') pageIds.add(ancestorId)
+    }
+    collectDescendants(source, nodeId, ids, expanded)
+  }
+
+  for (const pageId of pageIds) {
+    ids.add(pageId)
+  }
+
+  collectComponentDependencies(source, ids, expanded, options)
+  return ids
+}
+
+function pageNodeIds(source: SceneGraph, pageId: string): Set<string> {
+  const ids = new Set<string>([source.rootId])
+  const expanded = new Set<string>()
+  collectDescendants(source, pageId, ids, expanded)
+  collectComponentDependencies(source, ids, expanded)
+  return ids
+}
+
+function rootNodeIds(source: SceneGraph): Set<string> {
+  const ids = new Set<string>()
+  for (const node of source.nodes.values()) {
+    ids.add(node.id)
+  }
+  return ids
+}
+
+/** Clone `pageId` with only the subtrees of `nodeIds` (none keeps an empty page) and their dependencies. */
+export function extractPageContext(
+  source: SceneGraph,
+  pageId: string,
+  nodeIds: string[],
+  options: ExtractOptions = {}
+): SceneGraph {
+  const ids = collectSelectionIds(source, nodeIds, options)
+  ids.add(pageId)
+  return cloneIntoGraph(source, ids, options)
+}
+
+export function extractExportGraph(
+  source: SceneGraph,
+  target: ExportTarget,
+  options: Pick<ExtractOptions, 'shareNodes'> = {}
+): ExtractedGraph {
+  switch (target.scope) {
+    case 'document': {
+      const graph = cloneIntoGraph(source, rootNodeIds(source))
+      return {
+        graph,
+        pageId: graph.getPages()[0]?.id ?? null,
+        nodeIds: graph.getPages()[0]?.childIds ?? []
+      }
+    }
+    case 'page': {
+      const graph = cloneIntoGraph(source, pageNodeIds(source, target.pageId))
+      const page = graph.getNode(target.pageId)
+      return {
+        graph,
+        pageId: page?.id ?? null,
+        nodeIds: page?.childIds ?? []
+      }
+    }
+    case 'selection': {
+      const graph = cloneIntoGraph(source, collectSelectionIds(source, target.nodeIds), {
+        ...options,
+        ownLayers: new Set(target.nodeIds)
+      })
+      const firstId = target.nodeIds[0]
+      const first = firstId ? source.getNode(firstId) : undefined
+      const pageId = first
+        ? (ancestorChain(source, first.id).find((id) => source.getNode(id)?.type === 'CANVAS') ??
+          null)
+        : null
+      return {
+        graph,
+        pageId,
+        nodeIds: target.nodeIds.filter((id) => graph.getNode(id) !== undefined)
+      }
+    }
+    case 'node':
+      return extractExportGraph(source, { scope: 'selection', nodeIds: [target.nodeId] })
+    default:
+      return extractExportGraph(source, { scope: 'document' })
+  }
+}

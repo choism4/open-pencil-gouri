@@ -1,0 +1,34 @@
+{
+  "productName": "OpenPencil",
+  "version": "0.18.0",
+  "identifier": "net.dannote.open-pencil",
+  "build": {
+    "devUrl": "http://localhost:1420",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "OpenPencil",
+        "width": 1280,
+        "height": 800,
+        "resizable": true,
+        "visible": true,
+        "titleBarStyle": "Overlay",
+        "hiddenTitle": true
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self' gouri: data: blob:; script-src 'self' 'unsafe-eval' 'wasm-unsafe-eval' gouri: blob:; worker-src 'self' gouri: blob:; child-src 'self' gouri: blob:; frame-src 'self' gouri: blob: data:; connect-src 'self' gouri: ipc: http://ipc.localhost * ws: wss: data: blob:; img-src 'self' gouri: * data: blob:; media-src 'self' gouri: * data: blob:; font-src 'self' gouri: * data: blob:; style-src 'self' 'unsafe-inline' gouri: * data: blob:; object-src 'none'; base-uri 'self'; form-action 'self'"
+    }
+  },
+  "bundle": {
+    "icon": [
+      "../desktop/icons/icon.icns"
+    ],
+    "resources": {
+      "../dist": "dist"
+    }
+  }
+}

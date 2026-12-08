@@ -1,0 +1,90 @@
+{
+  "name": "@open-pencil/mcp",
+  "version": "0.18.0",
+  "mcpName": "dev.openpencil/mcp",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/open-pencil/open-pencil.git",
+    "directory": "packages/mcp"
+  },
+  "funding": "https://ko-fi.com/dannote",
+  "bin": {
+    "mcp": "./dist/stdio.mjs",
+    "openpencil-mcp": "./dist/stdio.mjs",
+    "openpencil-mcp-http": "./dist/index.mjs"
+  },
+  "files": [
+    "dist",
+    "src"
+  ],
+  "type": "module",
+  "main": "./dist/server.mjs",
+  "imports": {
+    "#mcp/*": {
+      "types": "./src/*.ts",
+      "bun": "./src/*.ts",
+      "default": "./dist/*.mjs"
+    }
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/server.d.mts",
+      "import": "./dist/server.mjs",
+      "default": "./dist/server.mjs"
+    },
+    "./stdio": {
+      "types": "./dist/stdio.d.mts",
+      "import": "./dist/stdio.mjs",
+      "default": "./dist/stdio.mjs"
+    },
+    "./transport": {
+      "types": "./dist/transport.d.mts",
+      "bun": "./src/transport/paths.ts",
+      "import": "./dist/transport.mjs",
+      "default": "./dist/transport.mjs"
+    },
+    "./discovery": {
+      "types": "./dist/discovery.d.mts",
+      "bun": "./src/transport/discovery.ts",
+      "import": "./dist/discovery.mjs",
+      "default": "./dist/discovery.mjs"
+    },
+    "./tools": {
+      "types": "./dist/tools.d.mts",
+      "bun": "./src/tool/index.ts",
+      "import": "./dist/tools.mjs",
+      "default": "./dist/tools.mjs"
+    }
+  },
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  },
+  "scripts": {
+    "build": "bunx tsdown --config tsdown.config.ts",
+    "prepublishOnly": "bun run build"
+  },
+  "dependencies": {
+    "@hono/node-server": "^1.19.19",
+    "@modelcontextprotocol/server": "^2.0.0",
+    "@noble/hashes": "^2.4.0",
+    "@open-pencil/collab": "workspace:*",
+    "@open-pencil/core": "workspace:*",
+    "@open-pencil/design-jsx": "workspace:*",
+    "@open-pencil/scene-graph": "workspace:*",
+    "@open-pencil/std": "workspace:*",
+    "es-toolkit": "^1.53.2",
+    "hono": "^4.13.23",
+    "js-base64": "^3.9.8",
+    "package-manager-detector": "^1.8.0",
+    "valibot": "^1.5.0",
+    "ws": "^8.23.1"
+  },
+  "devDependencies": {
+    "@open-pencil/package-artifacts-tools": "workspace:*",
+    "@open-pencil/test-support": "workspace:*",
+    "@types/node": "^25.9.12",
+    "@types/ws": "^8.18.2"
+  }
+}

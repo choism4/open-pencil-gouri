@@ -1,0 +1,84 @@
+{
+  "name": "@open-pencil/fig",
+  "version": "0.18.0",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/open-pencil/open-pencil.git",
+    "directory": "packages/fig"
+  },
+  "funding": "https://ko-fi.com/dannote",
+  "files": [
+    "dist",
+    "src",
+    "README.md"
+  ],
+  "type": "module",
+  "sideEffects": false,
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "imports": {
+    "#fig/*": "./src/*.ts",
+    "#fig-tests/*": "./tests/*.ts"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "bun": "./src/index.ts",
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
+    },
+    "./clipboard": {
+      "types": "./dist/clipboard.d.ts",
+      "bun": "./src/clipboard/index.ts",
+      "import": "./dist/clipboard.js",
+      "default": "./dist/clipboard.js"
+    },
+    "./node-change": {
+      "types": "./dist/node-change.d.ts",
+      "bun": "./src/node-change/index.ts",
+      "import": "./dist/node-change.js",
+      "default": "./dist/node-change.js"
+    },
+    "./instance-overrides": {
+      "types": "./dist/instance-overrides.d.ts",
+      "bun": "./src/instance-overrides/index.ts",
+      "import": "./dist/instance-overrides.js",
+      "default": "./dist/instance-overrides.js"
+    }
+  },
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  },
+  "scripts": {
+    "build": "bunx tsdown --config tsdown.config.ts",
+    "build:wasm": "bun scripts/wasm.ts",
+    "check": "bun run typecheck && bun run test && bun run build",
+    "check:crates": "cargo deny --manifest-path crate/Cargo.toml check",
+    "check:rust": "cargo fmt --manifest-path model-gen/Cargo.toml --check && cargo clippy --manifest-path model-gen/Cargo.toml --all-targets -- -D warnings && cargo test --manifest-path model-gen/Cargo.toml && cargo run -q --manifest-path model-gen/Cargo.toml -- --check && cargo fmt --manifest-path crate/Cargo.toml --check && cargo clippy --manifest-path crate/Cargo.toml --target wasm32-unknown-unknown --profile wasm --features exports -- -D warnings && cargo clippy --manifest-path crate/Cargo.toml --profile wasm --all-targets -- -D warnings && cargo test --manifest-path crate/Cargo.toml",
+    "prepack": "bun run build",
+    "test": "bun run build:wasm && bun ../scene-graph/scripts/wasm.ts && bun test tests",
+    "test:shadow": "bun run build:wasm && bun ../scene-graph/scripts/wasm.ts && bun tests/crate/shadow/run.ts",
+    "typecheck": "bunx tsc --noEmit -p tsconfig.test.json"
+  },
+  "dependencies": {
+    "@noble/hashes": "^2.4.0",
+    "@open-pencil/std": "workspace:*",
+    "es-toolkit": "^1.53.2",
+    "fflate": "^0.8.3",
+    "js-base64": "^3.9.8",
+    "valibot": "^1.5.0"
+  },
+  "devDependencies": {
+    "@open-pencil/package-artifacts-tools": "workspace:*",
+    "@open-pencil/test-support": "workspace:*",
+    "@types/bun": "^1.4.5",
+    "tsdown": "^0.23.8",
+    "typescript": "npm:@typescript/typescript6@^6.0.2"
+  },
+  "peerDependencies": {
+    "@open-pencil/kiwi": "workspace:*",
+    "@open-pencil/scene-graph": "workspace:*"
+  }
+}

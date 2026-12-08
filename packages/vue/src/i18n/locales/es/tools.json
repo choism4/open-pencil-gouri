@@ -1,0 +1,22 @@
+{
+  "move": "Mover",
+  "frame": "Marco",
+  "section": "Sección",
+  "rectangle": "Rectángulo",
+  "ellipse": "Elipse",
+  "line": "Línea",
+  "polygon": "Polígono",
+  "star": "Estrella",
+  "pen": "Pluma",
+  "pencil": "Lápiz",
+  "text": "Texto",
+  "sticky": "Nota adhesiva",
+  "spec": "Especificación",
+  "shape": "Forma",
+  "connector": "Conector",
+  "hand": "Mano",
+  "comment": "Comentario",
+  "eyedropper": "Cuentagotas",
+  "eyedropperSample": "Tomar un color del lienzo",
+  "scale": "Escalar"
+}

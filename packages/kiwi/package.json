@@ -1,0 +1,78 @@
+{
+  "name": "@open-pencil/kiwi",
+  "version": "0.18.0",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/open-pencil/open-pencil.git",
+    "directory": "packages/kiwi"
+  },
+  "funding": "https://ko-fi.com/dannote",
+  "files": [
+    "dist",
+    "src",
+    "README.md",
+    "NOTICE"
+  ],
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    "./schema-runtime": {
+      "types": "./dist/schema-runtime.d.ts",
+      "bun": "./src/schema-runtime/index.ts",
+      "import": "./dist/schema-runtime.js",
+      "default": "./dist/schema-runtime.js"
+    },
+    "./fig": {
+      "types": "./dist/fig.d.ts",
+      "bun": "./src/fig/index.ts",
+      "import": "./dist/fig.js",
+      "default": "./dist/fig.js"
+    },
+    "./fig/codec": {
+      "types": "./dist/fig/codec.d.ts",
+      "bun": "./src/fig/codec.ts",
+      "import": "./dist/fig/codec.js",
+      "default": "./dist/fig/codec.js"
+    },
+    "./fig/container": {
+      "types": "./dist/fig/container.d.ts",
+      "bun": "./src/fig/container.ts",
+      "import": "./dist/fig/container.js",
+      "default": "./dist/fig/container.js"
+    },
+    "./fig/guid": {
+      "types": "./dist/fig/guid.d.ts",
+      "bun": "./src/fig/guid.ts",
+      "import": "./dist/fig/guid.js",
+      "default": "./dist/fig/guid.js"
+    },
+    "./fig/parse": {
+      "types": "./dist/fig/parse.d.ts",
+      "bun": "./src/fig/parse.ts",
+      "import": "./dist/fig/parse.js",
+      "default": "./dist/fig/parse.js"
+    }
+  },
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  },
+  "scripts": {
+    "build": "bunx tsdown --config tsdown.config.ts",
+    "check": "bun run typecheck && bun run test && bun run build",
+    "prepack": "bun run build",
+    "test": "bun test tests",
+    "typecheck": "bunx tsc --noEmit -p tsconfig.test.json"
+  },
+  "dependencies": {
+    "@hpcc-js/wasm-zstd": "^1.16.2",
+    "fflate": "^0.8.3"
+  },
+  "devDependencies": {
+    "@open-pencil/package-artifacts-tools": "workspace:*",
+    "@types/bun": "^1.4.5",
+    "tsdown": "^0.23.8",
+    "typescript": "npm:@typescript/typescript6@^6.0.2"
+  }
+}

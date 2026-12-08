@@ -1,0 +1,22 @@
+{
+  "move": "Verschieben",
+  "frame": "Rahmen",
+  "section": "Abschnitt",
+  "rectangle": "Rechteck",
+  "ellipse": "Ellipse",
+  "line": "Linie",
+  "polygon": "Polygon",
+  "star": "Stern",
+  "pen": "Stift",
+  "pencil": "Bleistift",
+  "text": "Text",
+  "sticky": "Haftnotiz",
+  "spec": "Spec",
+  "shape": "Form",
+  "connector": "Verbinder",
+  "hand": "Hand",
+  "comment": "Kommentar",
+  "eyedropper": "Pipette",
+  "eyedropperSample": "Farbe von der Arbeitsfläche aufnehmen",
+  "scale": "Skalieren"
+}

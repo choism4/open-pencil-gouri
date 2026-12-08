@@ -1,0 +1,148 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "Capability for the main window",
+  "windows": ["main"],
+  "permissions": [
+    "core:default",
+    "core:window:allow-destroy",
+    "core:window:allow-set-focus",
+    "core:window:allow-start-dragging",
+    "core:window:allow-internal-toggle-maximize",
+    "core:window:allow-minimize",
+    "core:window:allow-toggle-maximize",
+    "core:window:allow-close",
+    "core:window:allow-set-decorations",
+    "core:window:allow-unminimize",
+    "opener:default",
+    "notification:default",
+    "dialog:default",
+    "dialog:allow-save",
+    "dialog:allow-open",
+    "updater:default",
+    "process:default",
+    "clipboard-manager:allow-read-text",
+    "clipboard-manager:allow-write-html",
+    "clipboard-manager:allow-write-text",
+    "fs:deny-default",
+    {
+      "identifier": "fs:scope",
+      "deny": [
+        { "path": "$HOME/Library/LaunchAgents" },
+        { "path": "$HOME/Library/LaunchAgents/**" },
+        { "path": "$DATA/Microsoft/Windows/Start Menu/Programs/Startup" },
+        { "path": "$DATA/Microsoft/Windows/Start Menu/Programs/Startup/**" },
+        { "path": "$DOCUMENT/PowerShell" },
+        { "path": "$DOCUMENT/PowerShell/**" },
+        { "path": "$DOCUMENT/WindowsPowerShell" },
+        { "path": "$DOCUMENT/WindowsPowerShell/**" },
+        { "path": "/usr/local" },
+        { "path": "/usr/local/**" },
+        { "path": "/opt/homebrew" },
+        { "path": "/opt/homebrew/**" },
+        { "path": "$HOME/bin" },
+        { "path": "$HOME/bin/**" },
+        { "path": "$HOME/n" },
+        { "path": "$HOME/n/**" },
+        { "path": "$DATA/npm" },
+        { "path": "$DATA/npm/**" },
+        { "path": "$DATA/nvm" },
+        { "path": "$DATA/nvm/**" },
+        { "path": "$DATA/fnm" },
+        { "path": "$DATA/fnm/**" },
+        { "path": "$LOCALDATA/Volta" },
+        { "path": "$LOCALDATA/Volta/**" },
+        { "path": "$LOCALDATA/Programs" },
+        { "path": "$LOCALDATA/Programs/**" },
+        { "path": "$LOCALDATA/Microsoft/WindowsApps" },
+        { "path": "$LOCALDATA/Microsoft/WindowsApps/**" },
+        { "path": "$HOME/scoop" },
+        { "path": "$HOME/scoop/**" },
+        { "path": "$LOCALDATA/agy" },
+        { "path": "$LOCALDATA/agy/**" },
+        { "path": "/opt/local" },
+        { "path": "/opt/local/**" },
+        { "path": "/home/linuxbrew" },
+        { "path": "/home/linuxbrew/**" }
+      ]
+    },
+    {
+      "identifier": "fs:allow-read-file",
+      "allow": [{ "path": "$APPLOCALDATA/cache/**" }]
+    },
+    "fs:allow-stat",
+    "fs:allow-lstat",
+    {
+      "identifier": "fs:allow-open",
+      "deny": [
+        { "path": "$HOME/Library/Application Support/OpenPencil/mcp.json" },
+        { "path": "$HOME/Library/Application Support/OpenPencil/mcp-*.json" },
+        { "path": "$LOCALDATA/OpenPencil/mcp.json" },
+        { "path": "$LOCALDATA/OpenPencil/mcp-*.json" },
+        { "path": "$RUNTIME/openpencil/mcp.json" },
+        { "path": "$RUNTIME/openpencil/mcp-*.json" },
+        { "path": "$HOME/.openpencil/mcp.json" },
+        { "path": "$HOME/.openpencil/mcp-*.json" }
+      ]
+    },
+    "fs:allow-fstat",
+    "fs:allow-seek",
+    "fs:allow-read",
+    {
+      "identifier": "fs:allow-read-text-file",
+      "allow": [{ "path": "$HOME/.pi/agent/settings.json" }]
+    },
+    {
+      "identifier": "fs:allow-write-file",
+      "allow": [{ "path": "$APPLOCALDATA/cache/**" }],
+      "deny": [
+        { "path": "$HOME/Library/Application Support/OpenPencil/mcp.json" },
+        { "path": "$HOME/Library/Application Support/OpenPencil/mcp-*.json" },
+        { "path": "$LOCALDATA/OpenPencil/mcp.json" },
+        { "path": "$LOCALDATA/OpenPencil/mcp-*.json" },
+        { "path": "$RUNTIME/openpencil/mcp.json" },
+        { "path": "$RUNTIME/openpencil/mcp-*.json" },
+        { "path": "$HOME/.openpencil/mcp.json" },
+        { "path": "$HOME/.openpencil/mcp-*.json" }
+      ]
+    },
+    {
+      "identifier": "fs:allow-rename",
+      "allow": [{ "path": "$APPLOCALDATA/cache/**" }],
+      "deny": [
+        { "path": "$HOME/Library/Application Support/OpenPencil/mcp.json" },
+        { "path": "$HOME/Library/Application Support/OpenPencil/mcp-*.json" },
+        { "path": "$LOCALDATA/OpenPencil/mcp.json" },
+        { "path": "$LOCALDATA/OpenPencil/mcp-*.json" },
+        { "path": "$RUNTIME/openpencil/mcp.json" },
+        { "path": "$RUNTIME/openpencil/mcp-*.json" },
+        { "path": "$HOME/.openpencil/mcp.json" },
+        { "path": "$HOME/.openpencil/mcp-*.json" }
+      ]
+    },
+    {
+      "identifier": "fs:allow-exists",
+      "allow": [{ "path": "$HOME/.pi/agent/auth.json" }]
+    },
+    {
+      "identifier": "fs:allow-mkdir",
+      "allow": [{ "path": "$APPLOCALDATA/cache/**" }]
+    },
+    {
+      "identifier": "fs:allow-remove",
+      "allow": [{ "path": "$APPLOCALDATA/cache/**" }],
+      "deny": [
+        { "path": "$HOME/Library/Application Support/OpenPencil/mcp.json" },
+        { "path": "$HOME/Library/Application Support/OpenPencil/mcp-*.json" },
+        { "path": "$LOCALDATA/OpenPencil/mcp.json" },
+        { "path": "$LOCALDATA/OpenPencil/mcp-*.json" },
+        { "path": "$RUNTIME/openpencil/mcp.json" },
+        { "path": "$RUNTIME/openpencil/mcp-*.json" },
+        { "path": "$HOME/.openpencil/mcp.json" },
+        { "path": "$HOME/.openpencil/mcp-*.json" }
+      ]
+    },
+    "fs:allow-watch",
+    "fs:allow-unwatch"
+  ]
+}

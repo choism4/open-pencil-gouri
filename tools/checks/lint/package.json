@@ -1,0 +1,21 @@
+{
+  "name": "@open-pencil/lint-tools",
+  "private": true,
+  "type": "module",
+  "imports": {
+    "#lint/*": "./src/*"
+  },
+  "scripts": {
+    "test": "bun test tests"
+  },
+  "dependencies": {
+    "@oxc-project/types": "0.161.0",
+    "@tailwindcss/node": "^4.3.5",
+    "es-toolkit": "^1.53.2",
+    "oxc-parser": "^0.161.0",
+    "valibot": "^1.5.0"
+  },
+  "devDependencies": {
+    "@open-pencil/package-artifacts-tools": "workspace:*"
+  }
+}

@@ -1,0 +1,132 @@
+import { readBehaviour, withBehaviour } from '../behaviours/model'
+import { mapTransitionVariables, transitionVariableIds } from '../behaviours/transition'
+import { cloneNodeProps } from '../copy'
+import { overriddenBindingField, remapInstanceOverrideState } from '../instances/overrides'
+import { keyframeVariableIds, mapKeyframeVariables } from '../motion/variables'
+import { referencedStyleIds } from '../shared-styles'
+import { mapSlideVariables, slideVariableIds } from '../slides/motion'
+import { styleRunReferences } from '../text/references'
+import type { ComponentPropertyType, SceneNode } from '../types'
+import { requireTransferReference as required } from './references'
+import { remappedResourceReferences } from './resources'
+import type { VariableTransferReferences } from './variables'
+
+export function semanticTransferReferences(node: SceneNode): string[] {
+  const runs = styleRunReferences(node.styleRuns)
+  const behaviour = readBehaviour(node)
+  return [
+    ...(node.componentId ? [node.componentId] : []),
+    ...Object.values(node.boundVariables),
+    ...(behaviour ? transitionVariableIds(behaviour) : []),
+    ...slideVariableIds(node),
+    ...keyframeVariableIds(node),
+    ...runs.variables,
+    ...referencedStyleIds(node),
+    ...Object.entries(node.componentPropertyAssignments).flatMap(([id, value]) => [id, value]),
+    ...node.componentPropertyReferences.map((reference) => reference.propertyId),
+    ...node.componentPropertyDefinitions.flatMap((definition) => [
+      definition.id,
+      ...(definition.type === 'INSTANCE_SWAP' && definition.defaultValue
+        ? [definition.defaultValue]
+        : [])
+    ]),
+    ...node.instanceOverrides.descendants.keys(),
+    ...[
+      ...node.instanceOverrides.self,
+      ...[...node.instanceOverrides.descendants.values()].flatMap((fields) => [...fields])
+    ].flatMap(([field, value]) =>
+      typeof value === 'string' &&
+      (field === 'componentId' ||
+        field === 'sourceComponentId' ||
+        overriddenBindingField(field) !== null)
+        ? [value]
+        : []
+    )
+  ]
+}
+
+export interface NodeTransferReferences extends VariableTransferReferences {
+  nodes: ReadonlyMap<string, string>
+  styles: ReadonlyMap<string, string>
+  properties: ReadonlyMap<string, string>
+  propertyTypes: ReadonlyMap<string, ComponentPropertyType>
+}
+
+/** Prepare runtime references without rewriting original format identities or ordinary text. */
+export function prepareNodeTransfer(
+  source: SceneNode,
+  refs: NodeTransferReferences
+): Partial<SceneNode> {
+  const node = (id: string) => required(refs.nodes, id, 'node')
+  const variable = (id: string) => required(refs.variables, id, 'variable')
+  const property = (id: string) => required(refs.properties, id, 'property')
+  const style = (id: string) => required(refs.styles, id, 'style')
+  const propertyValue = (id: string, value: string): string => {
+    const type = refs.propertyTypes.get(id)
+    if (!type) throw new Error(`Missing property transfer type: ${id}`)
+    return type === 'INSTANCE_SWAP' && value ? node(value) : value
+  }
+  const values = (entries: Record<string, string>) =>
+    Object.fromEntries(
+      Object.entries(entries).map(([id, value]) => [property(id), propertyValue(id, value)])
+    )
+  const result = cloneNodeProps(source, null)
+  result.componentId = source.componentId ? node(source.componentId) : null
+  result.instanceOverrides = remapInstanceOverrideState(source.instanceOverrides, {
+    node,
+    variable,
+    collection: (id) => refs.collections.get(id),
+    property: (id) => refs.properties.get(id)
+  })
+  Object.assign(
+    result,
+    remappedResourceReferences(source, {
+      variable,
+      collection: (id) => required(refs.collections, id, 'collection'),
+      mode: (id) => required(refs.modes, id, 'mode'),
+      style,
+      // A link to a layer the transfer leaves behind keeps naming it.
+      layer: (id) => refs.nodes.get(id) ?? id
+    })
+  )
+  // A connector keeps the layers it was attached to when they are left behind; the end becomes
+  // free where nothing by that ID exists, as a pasted Figma connector does.
+  for (const field of ['connectorStart', 'connectorEnd'] as const) {
+    const endpoint = result[field]
+    if (endpoint?.nodeId) endpoint.nodeId = refs.nodes.get(endpoint.nodeId) ?? endpoint.nodeId
+  }
+  result.componentPropertyDefinitions = source.componentPropertyDefinitions.map((definition) => ({
+    ...structuredClone(definition),
+    id: property(definition.id),
+    defaultValue: propertyValue(definition.id, definition.defaultValue)
+  }))
+  // A reference to a property that neither the transfer nor its destination defines names nothing.
+  result.componentPropertyReferences = source.componentPropertyReferences.flatMap((reference) => {
+    const propertyId = refs.properties.get(reference.propertyId)
+    return propertyId ? [{ ...reference, propertyId }] : []
+  })
+  result.componentPropertyAssignments = values(source.componentPropertyAssignments)
+  // A behaviour's transition follows the variables the copy brings; one it left behind is let go,
+  // and the transition keeps its own value.
+  const behaviour = readBehaviour(source)
+  if (behaviour && transitionVariableIds(behaviour).length > 0)
+    result.pluginData = withBehaviour(
+      source,
+      mapTransitionVariables(behaviour, (id) => refs.variables.get(id))
+    )
+  // So do a slide's transition and a layer's animation.
+  if (slideVariableIds(source).length > 0)
+    Object.assign(
+      result,
+      mapSlideVariables(source, (id) => refs.variables.get(id))
+    )
+  // So do a layer's keyframes.
+  if (keyframeVariableIds(source).length > 0)
+    Object.assign(
+      result,
+      mapKeyframeVariables(source, (id) => refs.variables.get(id))
+    )
+  // Variant values are keyed by display names, unlike definition-ID assignments.
+  result.componentPropertyValues = { ...source.componentPropertyValues }
+  return result
+}

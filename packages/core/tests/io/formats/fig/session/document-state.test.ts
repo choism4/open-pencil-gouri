@@ -1,0 +1,134 @@
+import { expect, test } from 'bun:test'
+
+import { failingPopulationWorker, populationPort } from '#core-tests/helpers/fig/population-worker'
+
+import { createEditor } from '@open-pencil/core'
+import { exportFigFile, populateFigPage } from '@open-pencil/core/io/formats/fig'
+import { initCodec } from '@open-pencil/kiwi/fig/codec'
+import { SceneGraph } from '@open-pencil/scene-graph'
+
+import { serializeSceneGraph, deserializeSceneGraph } from '#core/kiwi/fig/parse/transfer'
+import {
+  createPopulationWorkerClient,
+  registerFigPopulationWorker,
+  releaseFigPopulationWorker
+} from '#core/kiwi/fig/population/client'
+import { applyFigPopulationDelta } from '#core/kiwi/fig/population/delta'
+import {
+  registerReaderRecovery,
+  updateReaderRecovery,
+  recoverReaderPage
+} from '#core/kiwi/fig/session/document-state'
+import { openReaderSession } from '#core/kiwi/fig/session/reader'
+
+test('rejected worker response cannot mark an unloaded page loaded in recovery', async () => {
+  await initCodec()
+  const source = new SceneGraph()
+  source.createNode('RECTANGLE', source.getPages()[0].id, { name: 'First' })
+  source.createNode('RECTANGLE', source.addPage('Second').id, { name: 'Second node' })
+  const bytes = await exportFigFile(source)
+  const backend = openReaderSession(bytes.buffer as ArrayBuffer, 'first-page')
+  const graph = deserializeSceneGraph(serializeSceneGraph(backend.graph))
+  registerReaderRecovery(graph, bytes.buffer as ArrayBuffer, structuredClone(backend.checkpoint()))
+  const worker = populationPort()
+  const client = createPopulationWorkerClient(graph, worker.worker, worker.port)
+  const pageId = graph.getPages()[1].id
+  try {
+    const pending = client.populate(pageId)
+    const result = backend.populate(pageId)
+    graph.updateNode(graph.rootId, { name: 'Edited locally' })
+    worker.send({
+      type: 'population-result',
+      requestId: worker.request().requestId,
+      baseRevision: worker.request().baseRevision + 1,
+      ...structuredClone(result)
+    })
+    expect(await pending).toBeNull()
+    expect(graph.getChildren(pageId)).toHaveLength(0)
+    expect(recoverReaderPage(graph, pageId)).toBe(true)
+    expect(graph.getChildren(pageId)[0].name).toBe('Second node')
+    expect(graph.getNode(graph.rootId)?.name).toBe('Edited locally')
+  } finally {
+    client.terminate()
+    releaseFigPopulationWorker(graph)
+  }
+})
+
+test('page preparation recovers from a failed worker without replacing the edited graph', async () => {
+  await initCodec()
+  const source = new SceneGraph()
+  source.createNode('RECTANGLE', source.getPages()[0].id, { name: 'First' })
+  source.createNode('RECTANGLE', source.addPage('Second').id, { name: 'Second node' })
+  source.createNode('RECTANGLE', source.addPage('Third').id, { name: 'Third node' })
+  const bytes = await exportFigFile(source)
+  const backend = openReaderSession(bytes.buffer as ArrayBuffer, 'first-page')
+  const graph = deserializeSceneGraph(serializeSceneGraph(backend.graph))
+  registerReaderRecovery(graph, bytes.buffer as ArrayBuffer, structuredClone(backend.checkpoint()))
+  const secondResult = backend.populate(graph.getPages()[1].id)
+  applyFigPopulationDelta(graph, structuredClone(secondResult.delta))
+  if (!secondResult.checkpoint) throw new Error('Missing checkpoint')
+  updateReaderRecovery(graph, structuredClone(secondResult.checkpoint))
+  const secondNode = graph.getChildren(graph.getPages()[1].id)[0]
+  registerFigPopulationWorker(graph, failingPopulationWorker())
+  const editor = createEditor({ graph })
+  const first = graph.getChildren(graph.getPages()[0].id)[0]
+  graph.updateNode(first.id, { name: 'Edited' })
+  try {
+    await editor.preparePage(graph.getPages()[2].id)
+    expect(graph.getChildren(graph.getPages()[1].id)).toEqual([secondNode])
+    expect(graph.getChildren(graph.getPages()[2].id)[0].name).toBe('Third node')
+    expect(editor.graph).toBe(graph)
+    expect(graph.getNode(first.id)).toBe(first)
+    expect(first.name).toBe('Edited')
+    expect(graph.getChildren(graph.getPages()[1].id)[0].name).toBe('Second node')
+  } finally {
+    releaseFigPopulationWorker(graph)
+  }
+  expect(() => recoverReaderPage(graph, graph.getPages()[2].id)).toThrow('No reader recovery state')
+})
+
+test('a page loaded on this thread stops the worker, so pages it loads later keep their own layers', async () => {
+  await initCodec()
+  const source = new SceneGraph()
+  const component = source.createNode('COMPONENT', source.getPages()[0].id, { name: 'Card' })
+  source.createNode('RECTANGLE', component.id, { name: 'Body' })
+  source.createInstance(component.id, source.addPage('Second').id, { name: 'Second use' })
+  source.createInstance(component.id, source.addPage('Third').id, { name: 'Third use' })
+  const bytes = await exportFigFile(source)
+  const backend = openReaderSession(bytes.buffer as ArrayBuffer, 'first-page')
+  const graph = deserializeSceneGraph(serializeSceneGraph(backend.graph))
+  registerReaderRecovery(graph, bytes.buffer as ArrayBuffer, structuredClone(backend.checkpoint()))
+  const worker = populationPort()
+  const post = worker.port.postMessage.bind(worker.port)
+  worker.port.postMessage = (message) => {
+    post(message)
+    if (message.type !== 'populate') return
+    const result = structuredClone(backend.populate(message.pageId))
+    queueMicrotask(() =>
+      worker.send({
+        type: 'population-result',
+        requestId: message.requestId,
+        baseRevision: message.baseRevision,
+        ...result
+      })
+    )
+  }
+  registerFigPopulationWorker(graph, worker.worker, worker.port)
+  const editor = createEditor({ graph })
+  const [, second, third] = graph.getPages()
+  try {
+    // As saving after a component edit, or a PDF export, loads a page the editor has not shown.
+    expect(populateFigPage(graph, second.id)).toBe(true)
+    await editor.preparePage(third.id)
+
+    for (const page of [second, third]) {
+      const [use] = graph.getChildren(page.id)
+      const [body] = graph.getChildren(use.id)
+      expect(body.name).toBe('Body')
+      expect(body.parentId).toBe(use.id)
+    }
+    expect((await exportFigFile(graph)).byteLength).toBeGreaterThan(0)
+  } finally {
+    releaseFigPopulationWorker(graph)
+  }
+})
