@@ -1,0 +1,95 @@
+name: Packaged app
+
+on:
+  pull_request:
+  push:
+    branches: [master, main]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release the tested app under this new tag; empty for a check only.
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  start:
+    name: Start the packaged app (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, ubuntu-latest, windows-latest]
+    env:
+      # Node stops at 2 GB on the small macOS machine, and the cloud package needs more to build.
+      NODE_OPTIONS: --max-old-space-size=4096
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # Git LFS objects are test fixtures only (tests/fixtures/) and are not present in this fork.
+          lfs: false
+          persist-credentials: false
+      - uses: ./.github/actions/setup/workspace
+        with:
+          packages: 'true'
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: gouri-backend/go.mod
+          cache-dependency-path: gouri-backend/go.sum
+      - name: Build the page
+        shell: bash
+        env:
+          GOURI: "1"
+        run: bun x vite build
+
+      - name: Package the app
+        shell: bash
+        env:
+          CGO_ENABLED: "0"
+        run: bun tools/release/release-packages/src/gouri/cli.ts package
+
+      - name: Install a display and the web view (Linux)
+        if: runner.os == 'Linux'
+        run: bun tools/release/release-packages/src/gouri/cli.ts install-linux-deps
+
+      - name: Start it and check the page (Linux)
+        if: runner.os == 'Linux'
+        run: bun tools/release/release-packages/src/gouri/cli.ts start-linux
+
+      - name: Start it and check the page
+        if: runner.os != 'Linux'
+        run: node .github/scripts/start-packaged-app.mjs build-report.json
+
+      - name: Pack the checked app
+        shell: bash
+        run: bun tools/release/release-packages/src/gouri/cli.ts pack
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: packed-${{ runner.os }}
+          path: packed
+          if-no-files-found: error
+
+  release:
+    name: Release the checked app
+    needs: start
+    if: github.event_name == 'workflow_dispatch' && inputs.tag != ''
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: packed
+          merge-multiple: true
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: bun tools/release/release-packages/src/gouri/cli.ts release

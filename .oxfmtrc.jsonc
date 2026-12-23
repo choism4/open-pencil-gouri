@@ -10,6 +10,7 @@
     // Bun rewrites manifests in its own layout on every install.
     "**/package.json",
     // Generated or captured.
+    ".gouri/tauri-compat/",
     "packages/feedback/worker-configuration.d.ts",
     "packages/demos/.webreel/",
     "packages/scene-graph/tests/connectors/*.json",

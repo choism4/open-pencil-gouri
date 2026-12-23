@@ -728,8 +728,9 @@ func TestAgentsSkillsAndHostMCPTokenVector(t *testing.T) {
 }
 
 func TestPerWindowCapabilityIsolationScopedFSAndCSP(t *testing.T) {
+	t.Setenv("OPENPENCIL_SELF_UPDATE", "1") // the updater window exists only then
 	backend, router := testBackendAndRouter(t)
-	policy := BuildOpenPencilIPCPolicy(DefaultAllowedOrigins)
+	policy := BuildOpenPencilIPCPolicy()
 	router.SetPolicy(policy)
 
 	withWinOrigin := func(label, origin string) context.Context {
@@ -851,6 +852,29 @@ func TestPerWindowCapabilityIsolationScopedFSAndCSP(t *testing.T) {
 	}
 }
 
+// This port does not ask the servers of the original project for updates.
+func TestNoUpdateCheck(t *testing.T) {
+	asked := false
+	ts := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { asked = true }))
+	defer ts.Close()
+	backend, router := testBackendAndRouter(t)
+	backend.updates.stableFeed, backend.updates.nightlyFeed = ts.URL, ts.URL
+	for _, channel := range []string{"stable", "nightly"} {
+		if _, err := invokeRouter(router, context.Background(), "check_for_update", json.RawMessage(`{"channel":"`+channel+`"}`)); err == nil {
+			t.Errorf("%s: the check was accepted", channel)
+		}
+	}
+	if _, err := invokeRouter(router, context.Background(), "plugin:updater|check", json.RawMessage(`{}`)); err == nil {
+		t.Error("the updater plugin answers")
+	}
+	if asked || strings.Contains(string(configBytes), "latest.json") {
+		t.Error("the application asks for updates")
+	}
+	if !strings.Contains(backend.capabilities.InitScript(), `"selfUpdate":false`) {
+		t.Error("the page offers an update")
+	}
+}
+
 func TestUpdaterAddPendingAndCheckForUpdate(t *testing.T) {
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -864,6 +888,7 @@ func TestUpdaterAddPendingAndCheckForUpdate(t *testing.T) {
 	}))
 	defer ts.Close()
 
+	t.Setenv("OPENPENCIL_SELF_UPDATE", "1")
 	backend, router := testBackendAndRouter(t)
 	backend.updates.stableFeed = ts.URL
 

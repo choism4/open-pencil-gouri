@@ -27,6 +27,7 @@
   },
   "ignorePatterns": [
     "node_modules",
+    ".gouri/tauri-compat/",
     "dist",
     "desktop",
     "packages/mermaid/src/upstream",

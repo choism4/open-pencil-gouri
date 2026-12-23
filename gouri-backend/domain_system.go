@@ -73,6 +73,11 @@ func (s *SystemState) RegisterHandlers(r *ipc.Router) {
 	r.Bind("open_external_url", s.handleOpenExternalURL)
 	r.Bind("open_updater_window", s.handleOpenUpdaterWindow)
 	r.Bind("set_compact_window_frame", s.handleSetCompactWindowFrame)
+	// Windows 11 snap-layouts overlay is absent in the Pure Go backend; accept
+	// maximize button bounds updates so the title bar does not log ERR_UNKNOWN_COMMAND.
+	r.Bind("set_maximize_button_bounds", func(_ context.Context, _ json.RawMessage) (any, error) {
+		return nil, nil
+	})
 }
 
 func (s *SystemState) handleWebviewVersion(_ context.Context, _ json.RawMessage) (any, error) {

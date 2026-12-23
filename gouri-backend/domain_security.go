@@ -14,24 +14,16 @@ import (
 	"github.com/choism4/gouri/pkg/plugin"
 )
 
-// DefaultAllowedOrigins lists the trusted origins permitted to invoke IPC commands.
-var DefaultAllowedOrigins = []string{
-	"gouri://localhost",
-	"http://localhost:*",
-	"http://127.0.0.1:*",
-}
-
 // BuildOpenPencilIPCPolicy builds per-window fail-closed IPC capability rules
 // matching desktop/capabilities/{default,permission,updater}.json.
-func BuildOpenPencilIPCPolicy(allowedOrigins []string) *ipc.IPCPolicy {
-	origins := append([]string(nil), allowedOrigins...)
+func BuildOpenPencilIPCPolicy() *ipc.IPCPolicy {
 	return &ipc.IPCPolicy{
 		DefaultDeny: true,
 		Rules: []ipc.CapabilityRule{
 			{
 				ID:                "permission",
 				Windows:           []string{permissionWindowLabel},
-				AllowedOrigins:    origins,
+				Local:             true,
 				AllowGlobalBridge: true,
 				AllowedCommands: []string{
 					"permission_questions",
@@ -57,7 +49,7 @@ func BuildOpenPencilIPCPolicy(allowedOrigins []string) *ipc.IPCPolicy {
 			{
 				ID:                "updater",
 				Windows:           []string{updaterLabel},
-				AllowedOrigins:    origins,
+				Local:             true,
 				AllowGlobalBridge: true,
 				AllowedCommands: []string{
 					"check_for_update",
@@ -81,7 +73,7 @@ func BuildOpenPencilIPCPolicy(allowedOrigins []string) *ipc.IPCPolicy {
 			{
 				ID:                "default",
 				Windows:           []string{core.DefaultWindowLabel},
-				AllowedOrigins:    origins,
+				Local:             true,
 				AllowGlobalBridge: true,
 				AllowedCommands:   []string{"*"},
 				DeniedCommands: []string{

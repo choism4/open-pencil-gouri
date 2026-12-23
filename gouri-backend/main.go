@@ -261,11 +261,12 @@ func isSmokeTestEnabled() (bool, time.Duration) {
 }
 
 func isDevModeEnabled() bool {
-	v := strings.ToLower(strings.TrimSpace(os.Getenv("GOURI_DEV")))
-	return v == "1" || v == "true" || os.Getenv("GOURI_DEV_URL") != ""
+	return runtime.IsDevelopment()
 }
 
-func isAppInternalURL(raw string) bool {
+// isAppInternalURL reports whether raw may stay in the window. devURL is the
+// development server, empty in a finished application.
+func isAppInternalURL(raw, devURL string) bool {
 	u, err := url.Parse(raw)
 	if err != nil {
 		return false
@@ -274,11 +275,7 @@ func isAppInternalURL(raw string) bool {
 	if scheme == "gouri" || scheme == "about" || scheme == "blob" || scheme == "data" {
 		return true
 	}
-	if scheme == "http" || scheme == "https" {
-		host := strings.ToLower(u.Hostname())
-		return host == "localhost" || host == "127.0.0.1"
-	}
-	return false
+	return devURL != "" && ipc.OriginFromURL(raw) == ipc.OriginFromURL(devURL)
 }
 
 func classifyLaunchArgs(args []string, cwd string) (files []string, urls []string) {
@@ -321,7 +318,7 @@ func main() {
 
 	smokeEnabled, smokeTimeout := isSmokeTestEnabled()
 	devMode := !smokeEnabled && isDevModeEnabled()
-	if devURL := strings.TrimSpace(os.Getenv("GOURI_DEV_URL")); devURL != "" {
+	if devURL := strings.TrimSpace(os.Getenv("GOURI_DEV_URL")); devMode && devURL != "" {
 		cfg.Build.DevURL = devURL
 	}
 
@@ -348,14 +345,14 @@ func main() {
 		os.Exit(1)
 	}
 
-	policy := BuildOpenPencilIPCPolicy(DefaultAllowedOrigins)
+	policy := BuildOpenPencilIPCPolicy()
 	router := ipc.NewRouter()
 	router.SetPolicy(policy)
 
 	var hostBridge AppHost
-	entryURL := "gouri://localhost/"
+	entryURL, devURL := "gouri://localhost/", ""
 	if devMode && cfg.Build.DevURL != "" {
-		entryURL = cfg.Build.DevURL
+		entryURL, devURL = cfg.Build.DevURL, cfg.Build.DevURL
 	}
 
 	opts := []runtime.AppOption{
@@ -418,7 +415,7 @@ func main() {
 				}
 				return false
 			}
-			if !req.IsMainFrame || isAppInternalURL(req.URL) {
+			if !req.IsMainFrame || isAppInternalURL(req.URL, devURL) {
 				return true
 			}
 			if req.NavigationType == core.NavigationLinkClicked {

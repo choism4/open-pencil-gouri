@@ -27,20 +27,13 @@
       "csp": "default-src 'self' gouri: data: blob:; script-src 'self' 'unsafe-eval' 'wasm-unsafe-eval' gouri: blob:; worker-src 'self' gouri: blob:; child-src 'self' blob: gouri:; frame-src 'self' gouri: blob: data:; connect-src 'self' gouri: ipc: http://ipc.localhost * ws: wss: data: blob:; img-src 'self' gouri: * data: blob:; media-src 'self' gouri: * data: blob:; font-src 'self' gouri: * data: blob:; style-src 'self' 'unsafe-inline' gouri: * data: blob:; object-src 'none'; base-uri 'self'; form-action 'self'"
     }
   },
-  "plugins": {
-    "updater": {
-      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDU4QzBCRjBFNzhFNEVEMDEKUldRQjdlUjREci9BV0hLaEJPeG5tRXdsWkhQWFdEa0VxcEtNR1o1S2VJeGlKU1VDTldQTi9wYncK",
-      "endpoints": [
-        "https://github.com/open-pencil/open-pencil/releases/latest/download/latest.json"
-      ]
-    }
-  },
+  "plugins": {},
   "bundle": {
-    "icon": [
-      "../desktop/icons/icon.icns"
-    ],
+    "icon": ["../desktop/icons/icon.icns"],
     "resources": {
-      "../dist": "dist"
+      "../dist": "dist",
+      "../LICENSE": "LICENSE",
+      "../LICENSES": "LICENSES"
     },
     "macOS": {
       "entitlements": "../desktop/Entitlements.plist",
@@ -53,9 +46,7 @@
         "CFBundleURLTypes": [
           {
             "CFBundleURLName": "net.dannote.open-pencil",
-            "CFBundleURLSchemes": [
-              "openpencil"
-            ]
+            "CFBundleURLSchemes": ["openpencil"]
           }
         ],
         "CFBundleDocumentTypes": [

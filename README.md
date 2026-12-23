@@ -27,7 +27,7 @@ Outside `src/`, `vite.config.ts` adds an opt-in `GOURI=1` alias block mapping `@
 - **Security, Capabilities & Scoped FS (`domain_security.go`, `domain_files.go`, `gouri.conf.json`):** per-window `DefaultDeny` `IPCPolicy` isolating `permission` and `updater` windows from editor commands; scoped `plugin/fs` allow/deny directories (`~/.ssh`, `~/Library/LaunchAgents`, Homebrew prefixes, and MCP configs blocked); `allow_save_partial` grant verification; automatic CSP header injection from `gouri.conf.json`; atomic `.saving` writes, Pure Go zstd `.fig`/`.jam`/`.deck` compression, and AppKit pasteboard integration.
 - **System Fonts (`domain_fonts.go`, `domain_fonts_darwin.go`):** macOS `CTFontDescriptor` CoreText resolution (`purego`) with OpenType `'name'` table fallback, range-sliced `read_font_file`, cross-OS directory discovery, and watcher events.
 - **Native Menus, Close Guard & Crash Recovery (`domain_menu.go`, `main.go`):** `MenuItem.Checked` native checkmarks synced via `ToggleIfCheckbox`, recent files submenu, `onCloseRequested` close guard, `OnWebContentProcessTerminate` auto-reload recovery, and `OnNavigation` external link forwarding via `plugin:opener`.
-- **Auto-Updater (`domain_updates.go`, `gouri.conf.json`):** `plugins.updater` endpoints + Minisign `pubkey`, `updater.WithInstaller`, and `AddPending` registration wired cleanly to `plugin-updater.js`.
+- **Updates (`domain_updates.go`, `domain_capabilities.go`):** This port does not update itself; new versions are on its release page. The updater code (`updater.WithInstaller`, `AddPending`, `plugin-updater.js`) stays in the source and is switched off.
 - **Keychain Credentials (`domain_credentials_darwin.go`, `domain_credentials_other.go`):** macOS Keychain storage with strict reference validation and user-cancel circuit breaker.
 - **Network, OAuth & Headless `WKWebView` (`domain_network.go`, `domain_network_darwin.go`):** binary channel streaming (`onBody`) over `proxy_http_request` with `DialContext` + `CheckRedirect` SSRF blocking, local ChatGPT OAuth listener, and ephemeral non-persistent offscreen `WKWebView` page capture for `render_web_page`.
 - **AI Agents, Skills & ACP/MCP Permission Queue (`domain_agents.go`, `domain_host.go`):** agent CLI discovery, `.agents/skills` & `.claude/skills` reader, MCP HMAC-SHA256 client tokens, ACP `session/request_permission` & MCP consent prompt queuing, and `OnPageLoad` child-process cleanup.
@@ -36,8 +36,8 @@ Outside `src/`, `vite.config.ts` adds an opt-in `GOURI=1` alias block mapping `@
 ## Build & Run
 
 ```bash
-# 1. Build HTML engine WASM & frontend with opt-in Gouri compat aliases (src/ untouched)
-bun --filter @open-pencil/html-engine run build:wasm
+# 1. Build the workspace packages & frontend with opt-in Gouri compat aliases (src/ untouched)
+bun run build:packages
 GOURI=1 bun x vite build
 
 # 2. Run Pure Go backend tests & cross-OS build checks (CGO_ENABLED=0)
@@ -46,7 +46,7 @@ CGO_ENABLED=0 go test -count=1 ./...
 GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build ./...
 GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build ./...
 
-# 3. Package & run OpenPencil.app with Gouri v0.4.0 CLI
+# 3. Package & run OpenPencil.app with Gouri v0.5.0 CLI
 cd ..
 gouri build --dir gouri-backend --out /tmp/open-pencil-bundle
 open /tmp/open-pencil-bundle/OpenPencil.app
