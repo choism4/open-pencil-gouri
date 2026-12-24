@@ -20,7 +20,10 @@ type DesktopCapabilities struct {
 
 func CapabilitiesFromEnv() DesktopCapabilities {
 	return DesktopCapabilities{
-		SelfUpdate:    envFlag(selfUpdateEnv),
+		// Off unless asked for: the feeds are those of the original project and
+		// would offer the original application. New versions of this port are on
+		// its own release page.
+		SelfUpdate:    os.Getenv(selfUpdateEnv) != "" && envFlag(selfUpdateEnv),
 		HostProcesses: envFlag(hostProcessesEnv),
 	}
 }

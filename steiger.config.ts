@@ -12,6 +12,7 @@ export default defineConfig([
   {
     ignores: [
       '.claude/**',
+      '.gouri/**',
       // Generated, such as the sources tools/generate/kits installs.
       '.cache/**',
       'node_modules/**',

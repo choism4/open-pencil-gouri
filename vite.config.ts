@@ -51,12 +51,18 @@ export default defineConfig(async ({ command, mode }) => {
           { find: /^@tauri-apps\/api\/core$/, replacement: resolve(gouriCompatRoot, 'core.js') },
           { find: /^@tauri-apps\/api\/dpi$/, replacement: resolve(gouriCompatRoot, 'dpi.js') },
           { find: /^@tauri-apps\/api\/event$/, replacement: resolve(gouriCompatRoot, 'event.js') },
-          { find: /^@tauri-apps\/api\/window$/, replacement: resolve(gouriCompatRoot, 'window.js') },
+          {
+            find: /^@tauri-apps\/api\/window$/,
+            replacement: resolve(gouriCompatRoot, 'window.js')
+          },
           {
             find: /^@tauri-apps\/api\/webviewWindow$/,
             replacement: resolve(gouriCompatRoot, 'webviewWindow.js')
           },
-          { find: /^@tauri-apps\/api\/webview$/, replacement: resolve(gouriCompatRoot, 'webview.js') },
+          {
+            find: /^@tauri-apps\/api\/webview$/,
+            replacement: resolve(gouriCompatRoot, 'webview.js')
+          },
           { find: /^@tauri-apps\/api\/app$/, replacement: resolve(gouriCompatRoot, 'app.js') },
           { find: /^@tauri-apps\/api\/path$/, replacement: resolve(gouriCompatRoot, 'path.js') },
           { find: /^@tauri-apps\/api$/, replacement: resolve(gouriCompatRoot, 'index.js') },
@@ -64,7 +70,10 @@ export default defineConfig(async ({ command, mode }) => {
             find: /^@tauri-apps\/plugin-dialog$/,
             replacement: resolve(gouriCompatRoot, 'plugin-dialog.js')
           },
-          { find: /^@tauri-apps\/plugin-fs$/, replacement: resolve(gouriCompatRoot, 'plugin-fs.js') },
+          {
+            find: /^@tauri-apps\/plugin-fs$/,
+            replacement: resolve(gouriCompatRoot, 'plugin-fs.js')
+          },
           {
             find: /^@tauri-apps\/plugin-clipboard-manager$/,
             replacement: resolve(gouriCompatRoot, 'plugin-clipboard.js')
@@ -73,7 +82,10 @@ export default defineConfig(async ({ command, mode }) => {
             find: /^@tauri-apps\/plugin-notification$/,
             replacement: resolve(gouriCompatRoot, 'plugin-notification.js')
           },
-          { find: /^@tauri-apps\/plugin-os$/, replacement: resolve(gouriCompatRoot, 'plugin-os.js') },
+          {
+            find: /^@tauri-apps\/plugin-os$/,
+            replacement: resolve(gouriCompatRoot, 'plugin-os.js')
+          },
           {
             find: /^@tauri-apps\/plugin-process$/,
             replacement: resolve(gouriCompatRoot, 'plugin-process.js')
