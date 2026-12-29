@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 # The Native app contracts job's environment (ci.yml): Ubuntu 24.04 with the WebKitGTK libraries the
 # Tauri app compiles against. The job installs Rust with rustup, from rust-toolchain.toml.
-FROM ubuntu:24.04@sha256:561618e2c15bf2397621dd04f96926663a3b5616c189cf7e38db7e82f5c538ea
+FROM ubuntu:24.04@sha256:541f4bc68ba6724c7bbf055e3f8e9fd1be134f690a5521a22e7904249ed82f09
 
 ARG DEBIAN_FRONTEND=noninteractive
 
