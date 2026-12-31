@@ -3,6 +3,7 @@
 A 100% Pure Go (`CGO_ENABLED=0`) desktop shell migration of [`open-pencil/open-pencil`](https://github.com/open-pencil/open-pencil) (`v0.18.0`, forked prior to upstream `e826319`, MIT) powered by [Gouri `v0.13.0`](https://github.com/choism4/gouri) (`Go stdlib + ebitengine/purego`).
 
 - **0 lines changed in `src/`** relative to the fork base prior to `e826319` (`git diff HEAD --name-only -- src/` is empty; desktop integration uses an opt-in `GOURI=1` `@tauri-apps/*` -> `.gouri/tauri-compat/*` alias block in `vite.config.ts`)
+- **Build tool differs from upstream:** Vite is bumped from `8.1.4` to `8.1.7` (and `vitepress`'s Vite from `8.2.1` to `8.2.6` via override) to fix GHSA-p4f5-76q4-ffq7; `src/` remains unchanged.
 - **All 57 macOS desktop commands implemented in Pure Go (`CGO_ENABLED=0`)** across `gouri-backend/`, plus a macOS SwiftUI/CoreGraphics helper for SF Symbols vector outline extraction (`sf_symbols_render`)
 - **Per-window IPC isolation, scoped filesystem grants, CSP headers & SSRF protection** — enforced through `gouri/pkg/ipc.IPCPolicy` (`main`, `permission`, `updater`), scoped FS allow/deny lists, symlink-safe grant checks on `allow_save_partial`, and `DialContext` + `CheckRedirect` IP validation
 - **Live macOS `WKWebView` & cross-OS build verified** — `OpenPencil.app` booted on macOS with CanvasKit WebGL/WASM canvas, layers, rulers, inspector, `522` system font files, `8,526` SF Symbols, **0 JS errors**, **0 console errors**, and **0 broken images**; `CGO_ENABLED=0` backend also builds cleanly for `GOOS=linux` and `GOOS=windows`
