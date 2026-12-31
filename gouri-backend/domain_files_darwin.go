@@ -6,42 +6,40 @@ import (
 	"fmt"
 	"unsafe"
 
-	"github.com/choism4/gouri/pkg/runtime/darwin/objc"
 	pureobjc "github.com/ebitengine/purego/objc"
 )
 
 func macOSClipboardFilePaths() []string {
-	if err := objc.LoadFrameworks(); err != nil {
+	if err := loadObjCFrameworks(); err != nil {
 		return []string{}
 	}
 	var out []string
-	objc.DispatchMainSync(func() {
-		pbCls := objc.Class("NSPasteboard")
-		urlCls := objc.Class("NSURL")
+	objcDispatchMainSync(func() {
+		pbCls := objcClass("NSPasteboard")
+		urlCls := objcClass("NSURL")
 		if pbCls == 0 || urlCls == 0 {
 			return
 		}
-		pb := pureobjc.ID(pbCls).Send(objc.Sel("generalPasteboard"))
+		pb := pureobjc.ID(pbCls).Send(objcSel("generalPasteboard"))
 		if pb == 0 {
 			return
 		}
-		classes := objc.NSArray(pureobjc.ID(urlCls))
-		objs := pb.Send(objc.Sel("readObjectsForClasses:options:"), classes, pureobjc.ID(0))
+		classes := objcNSArray(pureobjc.ID(urlCls))
+		objs := pb.Send(objcSel("readObjectsForClasses:options:"), classes, pureobjc.ID(0))
 		if objs == 0 {
 			return
 		}
-		count := uint64(objc.SendUintptr(objs, objc.Sel("count")))
+		count := uint64(objcSendUintptr(objs, objcSel("count")))
 		for i := uint64(0); i < count; i++ {
-			u := objs.Send(objc.Sel("objectAtIndex:"), uintptr(i))
+			u := objs.Send(objcSel("objectAtIndex:"), uintptr(i))
 			if u == 0 {
 				continue
 			}
-			isFile := uint8(objc.SendUintptr(u, objc.Sel("isFileURL"))) != 0
-			if !isFile {
+			if !objcSendBool(u, objcSel("isFileURL")) {
 				continue
 			}
-			pathID := u.Send(objc.Sel("path"))
-			if p := objc.GoString(pathID); p != "" {
+			pathID := u.Send(objcSel("path"))
+			if p := objcGoString(pathID); p != "" {
 				out = append(out, p)
 			}
 		}
@@ -53,27 +51,27 @@ func macOSClipboardFilePaths() []string {
 }
 
 func readMacOSPasteboardType(uti string, limit int) ([]byte, error) {
-	if err := objc.LoadFrameworks(); err != nil {
+	if err := loadObjCFrameworks(); err != nil {
 		return []byte{}, nil
 	}
 	var (
 		result  []byte
 		readErr error
 	)
-	objc.DispatchMainSync(func() {
-		pbCls := objc.Class("NSPasteboard")
+	objcDispatchMainSync(func() {
+		pbCls := objcClass("NSPasteboard")
 		if pbCls == 0 {
 			return
 		}
-		pb := pureobjc.ID(pbCls).Send(objc.Sel("generalPasteboard"))
+		pb := pureobjc.ID(pbCls).Send(objcSel("generalPasteboard"))
 		if pb == 0 {
 			return
 		}
-		dataObj := pb.Send(objc.Sel("dataForType:"), objc.NSString(uti))
+		dataObj := pb.Send(objcSel("dataForType:"), objcNSString(uti))
 		if dataObj == 0 {
 			return
 		}
-		length := int(objc.SendUintptr(dataObj, objc.Sel("length")))
+		length := int(objcSendUintptr(dataObj, objcSel("length")))
 		if length <= 0 {
 			return
 		}
@@ -81,7 +79,7 @@ func readMacOSPasteboardType(uti string, limit int) ([]byte, error) {
 			readErr = fmt.Errorf("The layers copied in Sketch are larger than %d bytes.", limit)
 			return
 		}
-		ptr := pureobjc.Send[unsafe.Pointer](dataObj, objc.Sel("bytes"))
+		ptr := pureobjc.Send[unsafe.Pointer](dataObj, objcSel("bytes"))
 		if ptr == nil {
 			return
 		}
