@@ -9,16 +9,19 @@ A 100% Pure Go (`CGO_ENABLED=0`) desktop shell migration of [`open-pencil/open-p
 
 ![OpenPencil running live in macOS WKWebView on Pure Go Gouri](./open-pencil-gouri-live.png)
 
-## Benchmark Summary (Apple M4 Pro, `v0.3.0` Baseline)
+## Benchmark Summary (Apple M4 Pro)
 
-Full methodology and raw trials in [BENCHMARK.md](./BENCHMARK.md) (recorded against Gouri `v0.3.0`).
+Full methodology, raw trials, and machine load notes in [BENCHMARK.md](./BENCHMARK.md). The Rust column is carried over unchanged from the earlier measurement (not re-run). The 20-worktree Rust figure is calculated from the single-worktree `target/` directory (`20 × 6.72 GiB`).
 
-| Metric | Rust Tauri v2 (`desktop/`) | Pure Go Gouri `v0.3.0` (`gouri-backend/`) | Improvement |
-|---|---:|---:|---:|
-| **20-Worktree Build Cache** (Debug + Release) | 134.5 GiB (`20 × 6.72 GiB`) | **256.1 MiB** (shared `GOCACHE`) | **538× smaller** |
-| **Clean Release Build** | 236.87 s (`3m 56.9s`) | **4.01 s** | **59.1× faster** |
-| **Clean Debug Build** | 56.66 s | **4.20 s** | **13.5× faster** |
-| **1-Line Incremental Rebuild** (median of 3) | 3.32 s | **0.54 s** | **6.1× faster** |
+| Metric | Rust Tauri v2 (`desktop/`, prior run) | Pure Go Gouri `v0.3.0` | Pure Go Gouri `v0.13.0` (`2026-12-31`) | `v0.13.0` vs. Rust |
+|---|---:|---:|---:|---:|
+| **20-Worktree Build Cache** (Debug + Release) | 134.5 GiB (calculated: `20 × 6.72 GiB`) | 256.1 MiB (shared `GOCACHE`) | 609.4 MiB (shared `GOCACHE`) | **226.0× smaller** |
+| **Clean Release Build** | 236.87 s (`3m 56.9s`) | 4.01 s | 9.67 s (median of 3) | **24.5× faster** |
+| **Clean Debug Build** | 56.66 s | 4.20 s | 10.46 s (median of 3) | **5.4× faster** |
+| **1-Line Incremental Rebuild** (median of 3) | 3.32 s | 0.54 s | 1.20 s | **2.8× faster** |
+| **Stripped Release Binary** | 12.65 MiB (`13,262,336 B`) | 8.11 MiB (`8,508,082 B`) | 18.06 MiB (`18,936,658 B`) | **1.43× larger** (`+5.41 MiB`) |
+
+Compared with `v0.3.0`, Gouri `v0.13.0` produces a larger stripped release binary (now larger than Rust's `12.65 MiB` binary, matching the `v0.6.0` window-runtime rewrite), uses more `GOCACHE` space (`2.38×` for debug + release), and built slower in this run (`2.2×–2.5×`, measured under background load `5.75 / 8.60 / 7.74` → `11.33 / 9.66 / 8.23` vs. the unthrottled `v0.3.0` run).
 
 ## What Was Migrated
 
